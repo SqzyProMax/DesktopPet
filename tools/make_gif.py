@@ -89,7 +89,7 @@ def make_banner():
     d.text((76, 180), "DesktopPet  ·  C++17 / Win32 原生  ·  零第三方依赖  ·  专业版面板",
            font=sub_font, fill=(86, 104, 150))
 
-    pills = ["专业面板", "任务直达", "专注计时", "快捷启动", "每日一词"]
+    pills = ["高 DPI 清晰", "多彩主题", "点击涟漪", "任务直达", "快捷工具"]
     x, y = 76, 244
     for p in pills:
         tw = d.textlength(p, font=pill_font)

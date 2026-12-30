@@ -89,6 +89,17 @@ private:
     uint64_t shownAtMs_ = 0;
     uint64_t lastCountdownPaintMs_ = 0;
 
+    // 点击反馈与入场动画
+    int pressId_ = kPanelNone;      // 正被按住的元素
+    float rippleX_ = 0.0f;          // 涟漪中心（设计坐标）
+    float rippleY_ = 0.0f;
+    uint64_t rippleStartMs_ = 0;
+    bool rippleActive_ = false;
+    uint64_t openAnimStartMs_ = 0;
+    bool openAnimating_ = false;
+    int targetPosY_ = 0;            // 面板目标顶部位置（物理像素）
+    int tickCount_ = 0;
+
     std::vector<std::wstring> tasks_;
     std::vector<bool> taskDone_;
     std::vector<int> taskAction_;

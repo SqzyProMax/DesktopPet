@@ -1,6 +1,7 @@
 #include "Win32LayeredWindow.h"
 
 #include "PetPhrases.h"
+#include "UiScale.h"
 #include "QuickPanel.h"
 
 #include <cmath>
@@ -154,7 +155,8 @@ bool Win32LayeredWindow::create(int x, int y) {
             L"DesktopPet",
             WS_POPUP,
             x, y,
-            DesktopPet::kWidth, DesktopPet::kHeight,
+            uiPx(static_cast<float>(DesktopPet::kWidth)),
+            uiPx(static_cast<float>(DesktopPet::kHeight)),
             nullptr, nullptr,
             hInst_,
             this);
@@ -227,15 +229,17 @@ void Win32LayeredWindow::removeTrayIcon() {
 void Win32LayeredWindow::moveToHome() {
     const int sw = GetSystemMetrics(SM_CXSCREEN);
     const int sh = GetSystemMetrics(SM_CYSCREEN);
-    pos_ = {sw - DesktopPet::kWidth - 36, sh - DesktopPet::kHeight - 72};
+    pos_ = {sw - uiPx(static_cast<float>(DesktopPet::kWidth)) - uiPx(36.0f),
+            sh - uiPx(static_cast<float>(DesktopPet::kHeight)) - uiPx(72.0f)};
 }
 
 void Win32LayeredWindow::updateLookAtCursor() {
     POINT cur{};
     if (!GetCursorPos(&cur)) return;
-    const float cx = static_cast<float>(pos_.x) + DesktopPet::kWidth * 0.5f;
-    const float cy = static_cast<float>(pos_.y) + DesktopPet::kHeight * 0.55f;
-    constexpr float kRange = 420.0f;
+    const float s = uiScale();
+    const float cx = static_cast<float>(pos_.x) + static_cast<float>(uiPx(DesktopPet::kWidth * 0.5f));
+    const float cy = static_cast<float>(pos_.y) + static_cast<float>(uiPx(DesktopPet::kHeight * 0.55f));
+    const float kRange = 420.0f * s;
     pet_.setLook({clampf((static_cast<float>(cur.x) - cx) / kRange, -1.0f, 1.0f),
                   clampf((static_cast<float>(cur.y) - cy) / kRange, -1.0f, 1.0f)});
 }
@@ -406,11 +410,15 @@ bool Win32LayeredWindow::createSurface() {
         return false;
     }
 
+    // 按物理像素创建离屏画布（高 DPI 下更大，绘制时按 uiScale 缩放）
+    const int surfW = uiPx(static_cast<float>(DesktopPet::kWidth));
+    const int surfH = uiPx(static_cast<float>(DesktopPet::kHeight));
+
     // 自上而下的 32 位 DIB，像素格式与 GDI+ 的 32bppPARGB 一致
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = DesktopPet::kWidth;
-    bmi.bmiHeader.biHeight = -DesktopPet::kHeight;
+    bmi.bmiHeader.biWidth = surfW;
+    bmi.bmiHeader.biHeight = -surfH;
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
@@ -433,9 +441,9 @@ bool Win32LayeredWindow::createSurface() {
     oldBmp_ = static_cast<HBITMAP>(SelectObject(hdcMem_, hbm_));
 
     bitmap_.reset(new Gdiplus::Bitmap(
-        DesktopPet::kWidth,
-        DesktopPet::kHeight,
-        DesktopPet::kWidth * 4,
+        surfW,
+        surfH,
+        surfW * 4,
         PixelFormat32bppPARGB,
         static_cast<BYTE*>(bits_)));
     if (bitmap_->GetLastStatus() != Gdiplus::Ok) {
@@ -463,7 +471,11 @@ void Win32LayeredWindow::render() {
 
     graphics_->Clear(Gdiplus::Color(0, 0, 0, 0));
     if (const IPetRenderer* renderer = pet_.renderer()) {
+        // 设计坐标(340x320) -> 物理像素：整个桌宠画布（含气泡与特效）按 DPI 缩放
+        const float s = uiScale();
+        if (s != 1.0f) graphics_->ScaleTransform(s, s);
         renderer->drawFrame(*graphics_, pet_.frame());
+        if (s != 1.0f) graphics_->ResetTransform();
     }
 
     // AC_SRC_ALPHA 要求源位图是预乘 Alpha（32bppPARGB），才能有平滑的半透明边缘
@@ -472,7 +484,8 @@ void Win32LayeredWindow::render() {
     blend.SourceConstantAlpha = 255;
     blend.AlphaFormat = AC_SRC_ALPHA;
 
-    SIZE size{DesktopPet::kWidth, DesktopPet::kHeight};
+    SIZE size{uiPx(static_cast<float>(DesktopPet::kWidth)),
+              uiPx(static_cast<float>(DesktopPet::kHeight))};
     POINT src{0, 0};
     UpdateLayeredWindow(hwnd_, hdcScreen_, &pos_, &size,
                         hdcMem_, &src, 0, &blend, ULW_ALPHA);
@@ -541,8 +554,9 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         case WM_LBUTTONDOWN: {
             if (pet_.state() == PetState::Exiting) return 0;
             if (paused_) paused_ = false;  // 暂停时戳一下宠物就醒来
-            const float lx = static_cast<float>(xOf(lp));
-            const float ly = static_cast<float>(yOf(lp));
+            const float sc = uiScale();
+            const float lx = static_cast<float>(xOf(lp)) / sc;
+            const float ly = static_cast<float>(yOf(lp)) / sc;
             if (!pet_.hitTest(lx, ly)) return 0;
 
             // 面板开着时点桌宠：先收起，松开鼠标后不再把它弹回来
@@ -571,11 +585,14 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             // 限制在虚拟桌面范围内，避免把宠物拖丢到屏幕外找不回来
             const int virtX = GetSystemMetrics(SM_XVIRTUALSCREEN);
             const int virtY = GetSystemMetrics(SM_YVIRTUALSCREEN);
-            const int maxX = virtX + GetSystemMetrics(SM_CXVIRTUALSCREEN) - DesktopPet::kWidth;
-            const int maxY = virtY + GetSystemMetrics(SM_CYVIRTUALSCREEN) - DesktopPet::kHeight;
+            const int maxX = virtX + GetSystemMetrics(SM_CXVIRTUALSCREEN) -
+                             uiPx(static_cast<float>(DesktopPet::kWidth));
+            const int maxY = virtY + GetSystemMetrics(SM_CYVIRTUALSCREEN) -
+                             uiPx(static_cast<float>(DesktopPet::kHeight));
             const int newX = clampInt(downWindow_.x + (curX - downScreen_.x), virtX, maxX);
             const int newY = clampInt(downWindow_.y + (curY - downScreen_.y), virtY, maxY);
-            const float dx = static_cast<float>(newX - pos_.x);
+            // 倾斜角度按设计像素的速度计算，高 DPI 下手感与 100% 一致
+            const float dx = static_cast<float>(newX - pos_.x) / uiScale();
             pos_ = {newX, newY};
             pet_.updateDrag(dx);
             render();
@@ -587,8 +604,9 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             dragging_ = false;
             ReleaseCapture();
 
-            const float lx = static_cast<float>(xOf(lp));
-            const float ly = static_cast<float>(yOf(lp));
+            const float sc = uiScale();
+            const float lx = static_cast<float>(xOf(lp)) / sc;
+            const float ly = static_cast<float>(yOf(lp)) / sc;
             const int curX = xOf(lp) + pos_.x;
             const int curY = yOf(lp) + pos_.y;
             const Vec2 local{lx, ly};
@@ -630,7 +648,9 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             if (pet_.state() == PetState::Exiting) return 0;  // 告别中不重复触发
             if (paused_) paused_ = false;  // 右键告别需要动画正常运行
             if (panel_) panel_->hide();
-            const Vec2 local{static_cast<float>(xOf(lp)), static_cast<float>(yOf(lp))};
+            const float sc = uiScale();
+            const Vec2 local{static_cast<float>(xOf(lp)) / sc,
+                             static_cast<float>(yOf(lp)) / sc};
             const Vec2 screen{static_cast<float>(xOf(lp) + pos_.x),
                               static_cast<float>(yOf(lp) + pos_.y)};
             pet_.rightTap(local, screen);

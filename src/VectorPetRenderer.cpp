@@ -42,7 +42,7 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
         base.Scale(kScale, kScale, Gdiplus::MatrixOrderAppend);
         base.Translate(DesktopPet::kAnchorX, DesktopPet::kAnchorY,
                        Gdiplus::MatrixOrderAppend);
-        g.SetTransform(&base);
+        g.MultiplyTransform(&base, Gdiplus::MatrixOrderPrepend);
     }
 
     // 地面阴影固定在地板上，跳跃时缩小变淡，不随身体旋转
@@ -62,17 +62,14 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
     const float rotation = frame.tiltDeg + frame.lookX * 3.5f;
     const float uniform = std::max(0.05f, frame.scale);
     {
-        // GDI+ 的 Append 按调用顺序作用：身体中心旋转 -> 缩放 -> 对齐脚底锚点
+        // GDI+ 的 Append 按调用顺序作用：先把身体中心移到原点，旋转/缩放后再移回。
+        // 这里只做「虚拟坐标内的局部变换」，再叠加到当前世界变换（已含 base 与 DPI 缩放）上。
         Gdiplus::Matrix m;
         m.Translate(-kCenterX, -kBodyCenterY, Gdiplus::MatrixOrderAppend);
         m.Scale(uniform, uniform, Gdiplus::MatrixOrderAppend);
         m.Rotate(rotation, Gdiplus::MatrixOrderAppend);
         m.Translate(kCenterX, kBodyCenterY, Gdiplus::MatrixOrderAppend);
-        m.Translate(-kVirtualAnchorX, -kVirtualAnchorY, Gdiplus::MatrixOrderAppend);
-        m.Scale(kScale, kScale, Gdiplus::MatrixOrderAppend);
-        m.Translate(DesktopPet::kAnchorX, DesktopPet::kAnchorY,
-                    Gdiplus::MatrixOrderAppend);
-        g.SetTransform(&m);
+        g.MultiplyTransform(&m, Gdiplus::MatrixOrderPrepend);
     }
 
     const float bodyW = 76.0f + frame.breath * 3.0f;

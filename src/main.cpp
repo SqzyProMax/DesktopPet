@@ -12,10 +12,15 @@
 #include "DesktopPet.h"
 #include "ImagePetRenderer.h"
 #include "PetPhrases.h"
+#include "UiScale.h"
 #include "VectorPetRenderer.h"
 #include "Win32LayeredWindow.h"
 
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
+    // 第一行：开启高 DPI 感知，之后所有渲染都按物理像素在本地绘制（文字不再被系统拉伸发糊）
+    pet::enableDpiAwareness();
+    pet::detectUiScale();
+
     // 必须先启动 GDI+，再构造任何图片/绘制对象；最后析构，避免关闭时访问已释放的 GDI+
     pet::GdiplusLifetime gdiplus;
 
@@ -63,8 +68,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     });
 
     // 初始位置放在主屏右下角偏上一点
-    const int x = GetSystemMetrics(SM_CXSCREEN) - pet::DesktopPet::kWidth - 36;
-    const int y = GetSystemMetrics(SM_CYSCREEN) - pet::DesktopPet::kHeight - 72;
+    const int x = GetSystemMetrics(SM_CXSCREEN) - pet::uiPx(pet::DesktopPet::kWidth) - pet::uiPx(36);
+    const int y = GetSystemMetrics(SM_CYSCREEN) - pet::uiPx(pet::DesktopPet::kHeight) - pet::uiPx(72);
 
     pet::Win32LayeredWindow window(hInst, desktopPet);
     if (!window.create(x, y)) {

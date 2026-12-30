@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "QuickPanelUi.h"
+#include "UiScale.h"
 
 namespace {
 
@@ -93,6 +94,9 @@ int wmain(int argc, wchar_t** argv) {
         wprintf(L"usage: panel_preview <assets_dir> <out_dir>\n");
         return 1;
     }
+    // 与主程序一致：开启 DPI 感知并按系统 DPI 渲染（本机 150% 下输出 882px 宽的真实物理像素图）
+    pet::enableDpiAwareness();
+    pet::detectUiScale();
     Gdiplus::GdiplusStartupInput in;
     ULONG_PTR token = 0;
     Gdiplus::GdiplusStartup(&token, &in, nullptr);

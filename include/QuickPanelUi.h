@@ -138,6 +138,10 @@ inline const PanelToolDef* panelTools(size_t& count) {
 struct PanelModel {
     PanelView view = PanelView::Overview;
     int hoverId = kPanelNone;
+    int pressId = kPanelNone;           // 正被按住的元素（按下态更强的高亮）
+    float rippleX = 0.0f;               // 点击涟漪中心（设计坐标）
+    float rippleY = 0.0f;
+    float rippleT = -1.0f;              // 0..1 涟漪进度；<0 表示不显示
     Gdiplus::Bitmap* avatar = nullptr;  // 非拥有，可为空（DrawImage 需要非 const）
 
     std::wstring greeting;  // 「下午好」

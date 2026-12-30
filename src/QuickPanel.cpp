@@ -2,9 +2,12 @@
 
 #include "DesktopPet.h"
 #include "PetWords.h"
+#include "UiScale.h"
 #include "Win32LayeredWindow.h"
 
 #include <shlobj.h>
+
+#include <cmath>
 
 #include <algorithm>
 #include <cstring>
@@ -18,7 +21,9 @@ namespace {
 
 const wchar_t* kPanelClass = L"DesktopPetQuickPanel";
 constexpr UINT_PTR kPanelTimerId = 1;
-constexpr UINT_PTR kPanelPaintIntervalMs = 120;  // 轮询外部点击 / Esc
+constexpr UINT_PTR kPanelPaintIntervalMs = 40;   // 动画帧 tick（Esc/外部点击每 3 tick 检测）
+constexpr uint64_t kPanelRippleMs = 300;        // 点击涟漪时长
+constexpr uint64_t kPanelOpenAnimMs = 180;      // 面板入场淡入 + 上滑时长
 
 std::wstring exeDir() {
     wchar_t buf[MAX_PATH]{};
@@ -428,6 +433,7 @@ void QuickPanel::buildModel(PanelModel& m) const {
     m = PanelModel{};
     m.view = view_;
     m.hoverId = hoverId_;
+    m.pressId = pressId_;
     m.avatar = avatar_.get();
     SYSTEMTIME st{};
     GetLocalTime(&st);
@@ -531,6 +537,12 @@ void QuickPanel::paint() {
 
     PanelModel model;
     buildModel(model);
+    const uint64_t now = GetTickCount64();
+    if (rippleActive_) {
+        const float t = static_cast<float>(now - rippleStartMs_) /
+                        static_cast<float>(kPanelRippleMs);
+        model.rippleT = std::min(t, 0.98f);
+    }
 
     // 第一遍渲染到临时画布，只为量出本次页面尺寸
     int w = 0, h = 0;
@@ -544,19 +556,34 @@ void QuickPanel::paint() {
 
     RECT wa{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    const int margin = uiPx(8.0f);
 
     // 同一位置切换页面高度时保持底边不动，看起来更稳
     if (visible_ && height_ > 0 && height_ != h) {
-        posY_ += height_ - h;
+        targetPosY_ += height_ - h;
     }
     width_ = w;
     height_ = h;
-    posX_ = std::clamp(posX_, static_cast<int>(wa.left) + 8,
-                       std::max(static_cast<int>(wa.left) + 8,
-                                static_cast<int>(wa.right) - width_ - 8));
-    posY_ = std::clamp(posY_, static_cast<int>(wa.top) + 8,
-                       std::max(static_cast<int>(wa.top) + 8,
-                                static_cast<int>(wa.bottom) - height_ - 8));
+    posX_ = std::clamp(posX_, static_cast<int>(wa.left) + margin,
+                       std::max(static_cast<int>(wa.left) + margin,
+                                static_cast<int>(wa.right) - width_ - margin));
+    targetPosY_ = std::clamp(targetPosY_, static_cast<int>(wa.top) + margin,
+                             std::max(static_cast<int>(wa.top) + margin,
+                                      static_cast<int>(wa.bottom) - height_ - margin));
+
+    // 入场动画：整体淡入 + 自下向上滑入 9px（克制、不浮夸）
+    int alpha = 255;
+    int drawY = targetPosY_;
+    if (openAnimating_) {
+        float t = static_cast<float>(now - openAnimStartMs_) /
+                  static_cast<float>(kPanelOpenAnimMs);
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        const float e = 1.0f - std::pow(1.0f - t, 3.0f);
+        alpha = static_cast<int>(std::lround(70.0f + 185.0f * e));
+        drawY = targetPosY_ + static_cast<int>(std::lround((1.0f - e) * uiPx(9.0f)));
+    }
+    posY_ = drawY;
 
     ensureSurface(w, h);
     if (!graphics_) return;
@@ -565,7 +592,7 @@ void QuickPanel::paint() {
 
     BLENDFUNCTION blend{};
     blend.BlendOp = AC_SRC_OVER;
-    blend.SourceConstantAlpha = 255;
+    blend.SourceConstantAlpha = static_cast<BYTE>(std::clamp(alpha, 0, 255));
     blend.AlphaFormat = AC_SRC_ALPHA;
     POINT dst{posX_, posY_};
     SIZE size{w, h};
@@ -581,8 +608,10 @@ void QuickPanel::showNear(int petX, int petY) {
     loadKnown();
     view_ = PanelView::Overview;
     hoverId_ = kPanelNone;
+    pressId_ = kPanelNone;
+    rippleActive_ = false;
 
-    // 先量尺寸，好把面板放到宠物左上方
+    // 先量尺寸（物理像素），好把面板放到宠物左上方
     PanelModel model;
     buildModel(model);
     int w = 0, h = 0;
@@ -595,25 +624,30 @@ void QuickPanel::showNear(int petX, int petY) {
 
     RECT wa{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
-    int x = petX + DesktopPet::kWidth / 2 + 70 - w;
-    int y = petY + 28 - h;  // 悬在宠物窗口上方，别挡住桌宠自己的气泡
-    if (x < static_cast<int>(wa.left) + 8) {
-        x = petX + DesktopPet::kWidth / 2 - 70;  // 左边放不下就放右侧
+    const int margin = uiPx(8.0f);
+    int x = petX + uiPx(static_cast<float>(DesktopPet::kWidth) * 0.5f + 70.0f) - w;
+    int y = petY + uiPx(28.0f) - h;  // 悬在宠物窗口上方，别挡住桌宠自己的气泡
+    if (x < static_cast<int>(wa.left) + margin) {
+        x = petX + uiPx(static_cast<float>(DesktopPet::kWidth) * 0.5f - 70.0f);
     }
-    x = std::clamp(x, static_cast<int>(wa.left) + 8,
-                   std::max(static_cast<int>(wa.left) + 8,
-                            static_cast<int>(wa.right) - w - 8));
-    y = std::clamp(y, static_cast<int>(wa.top) + 8,
-                   std::max(static_cast<int>(wa.top) + 8,
-                            static_cast<int>(wa.bottom) - h - 8));
+    x = std::clamp(x, static_cast<int>(wa.left) + margin,
+                   std::max(static_cast<int>(wa.left) + margin,
+                            static_cast<int>(wa.right) - w - margin));
+    y = std::clamp(y, static_cast<int>(wa.top) + margin,
+                   std::max(static_cast<int>(wa.top) + margin,
+                            static_cast<int>(wa.bottom) - h - margin));
     posX_ = x;
-    posY_ = y;
+    targetPosY_ = y;
+    posY_ = y + uiPx(9.0f);  // 入场从略低 9px 处滑上来
     width_ = w;
     height_ = h;
 
     visible_ = true;
     shownAtMs_ = GetTickCount64();
     lastCountdownPaintMs_ = shownAtMs_;
+    openAnimStartMs_ = shownAtMs_;
+    openAnimating_ = true;
+    tickCount_ = 0;
     paint();
     // NOACTIVATE 窗口：不抢键盘焦点，只是显示在最上层
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
@@ -623,6 +657,9 @@ void QuickPanel::hide() {
     if (!visible_) return;
     visible_ = false;
     hoverId_ = kPanelNone;
+    pressId_ = kPanelNone;
+    rippleActive_ = false;
+    openAnimating_ = false;
     trackingMouse_ = false;
     if (hwnd_) ShowWindow(hwnd_, SW_HIDE);
 }
@@ -1006,23 +1043,38 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_TIMER:
             if (wp == kPanelTimerId && visible_) {
-                // 不抢焦点，所以用全局状态判断「点空白 / 按 Esc」收起
-                if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) {
-                    hide();
-                    return 0;
-                }
-                if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) {
-                    POINT cur{};
-                    GetCursorPos(&cur);
-                    RECT rc{};
-                    GetWindowRect(hwnd, &rc);
-                    if (!PtInRect(&rc, cur)) {
+                ++tickCount_;
+                const uint64_t now = GetTickCount64();
+                // 不抢焦点，所以用全局状态判断「点空白 / 按 Esc」收起（约每 120ms 检查一次）
+                if (tickCount_ % 3 == 0) {
+                    if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) {
                         hide();
                         return 0;
                     }
+                    if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) {
+                        POINT cur{};
+                        GetCursorPos(&cur);
+                        RECT rc{};
+                        GetWindowRect(hwnd, &rc);
+                        if (!PtInRect(&rc, cur)) {
+                            hide();
+                            return 0;
+                        }
+                    }
                 }
-                const uint64_t now = GetTickCount64();
-                if (now - lastCountdownPaintMs_ >= 900) {
+
+                // 动画推进：入场淡入 / 点击涟漪
+                const bool wasAnimating = openAnimating_ || rippleActive_;
+                if (openAnimating_ && now - openAnimStartMs_ >= kPanelOpenAnimMs) {
+                    openAnimating_ = false;
+                }
+                if (rippleActive_ && now - rippleStartMs_ >= kPanelRippleMs) {
+                    rippleActive_ = false;
+                }
+                const bool animating = openAnimating_ || rippleActive_;
+                if (animating || wasAnimating) {
+                    paint();
+                } else if (now - lastCountdownPaintMs_ >= 900) {
                     lastCountdownPaintMs_ = now;
                     paint();  // 刷新时钟、倒计时与系统状态
                 }
@@ -1069,15 +1121,48 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
 
-        case WM_LBUTTONUP: {
+        case WM_LBUTTONDOWN: {
             const int x = static_cast<short>(LOWORD(lp));
             const int y = static_cast<short>(HIWORD(lp));
+            int hit = kPanelNone;
             for (const PanelHit& h : hits_) {
                 if (h.contains(static_cast<float>(x), static_cast<float>(y))) {
-                    handleClick(h.id);
+                    hit = h.id;
                     break;
                 }
             }
+            if (hit != kPanelNone) {
+                pressId_ = hit;
+                paint();  // 按下态：元素高亮加深
+            }
+            return 0;
+        }
+
+        case WM_LBUTTONUP: {
+            const int x = static_cast<short>(LOWORD(lp));
+            const int y = static_cast<short>(HIWORD(lp));
+            int hit = kPanelNone;
+            for (const PanelHit& h : hits_) {
+                if (h.contains(static_cast<float>(x), static_cast<float>(y))) {
+                    hit = h.id;
+                    break;
+                }
+            }
+            pressId_ = kPanelNone;
+            if (hit != kPanelNone) {
+                // 在点击处画一圈淡淡的涟漪，随后执行动作
+                const float sc = uiScale();
+                rippleX_ = static_cast<float>(x) / sc;
+                rippleY_ = static_cast<float>(y) / sc;
+                rippleStartMs_ = GetTickCount64();
+                rippleActive_ = true;
+                handleClick(hit);  // 可能切页、收起或执行动作
+                if (!visible_) {
+                    rippleActive_ = false;
+                    return 0;
+                }
+            }
+            paint();  // 画出涟漪第一帧，同时清掉按下态
             return 0;
         }
 

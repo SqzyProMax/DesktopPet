@@ -184,7 +184,7 @@ inline void drawSpeechBubble(Gdiplus::Graphics& g, const PetFrame& frame,
         m.Translate(-cx, -bottom, Gdiplus::MatrixOrderAppend);
         m.Scale(frame.bubbleScale, frame.bubbleScale, Gdiplus::MatrixOrderAppend);
         m.Translate(cx, bottom, Gdiplus::MatrixOrderAppend);
-        g.SetTransform(&m);
+        g.MultiplyTransform(&m, Gdiplus::MatrixOrderPrepend);
     }
 
     Gdiplus::SolidBrush fillBrush(Gdiplus::Color(fillA, 255, 255, 255));

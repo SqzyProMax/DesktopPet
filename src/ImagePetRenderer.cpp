@@ -394,7 +394,7 @@ void ImagePetRenderer::drawFrame(Gdiplus::Graphics& g,
     const Gdiplus::GraphicsState saved = g.Save();
     Gdiplus::Matrix m;
     buildTransform(frame, w, h, m);
-    g.SetTransform(&m);
+    g.MultiplyTransform(&m, Gdiplus::MatrixOrderPrepend);
     g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
     g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
     g.SetCompositingMode(Gdiplus::CompositingModeSourceOver);
