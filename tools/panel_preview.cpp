@@ -1,4 +1,4 @@
-// 开发辅助工具：把快捷助手面板的四个页面离屏渲染成 PNG（用于检查 UI 与生成文档图）。
+// 开发辅助工具：把助手面板的五个页面离屏渲染成 PNG（用于检查 UI 与生成文档图）。
 // 用法: panel_preview <assets_dir> <out_dir>
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -40,22 +40,31 @@ bool savePng(Gdiplus::Bitmap& bmp, const std::wstring& path) {
 pet::PanelModel baseModel(Gdiplus::Bitmap* avatar) {
     pet::PanelModel m;
     m.avatar = avatar;
-    m.greeting = L"下午好，主人～";
-    m.dateLine = L"12月30日 · 周三";
-    m.tasks = {L"喝够 8 杯水", L"专注学习或工作 2 小时", L"背 10 个英文单词",
-               L"23:00 前上床休息"};
-    m.taskDone = {true, false, true, false};
+    m.greeting = L"下午好";
+    m.dateLine = L"12月30日 周三";
+    m.clock = L"20:21";
+    m.tasks = {
+        {L"喝够 8 杯水", true, pet::kTaskActionWater},
+        {L"专注工作 2 小时", false, pet::kTaskActionFocus},
+        {L"背 10 个英文单词", false, pet::kTaskActionWord},
+        {L"回复微信消息", true, pet::kTaskActionWeChat},
+        {L"23:00 前上床休息", false, pet::kTaskActionSleep},
+    };
     m.waterOn = true;
     m.sitOn = true;
     m.focusOn = false;
     m.focusRemainSec = 0;
+    m.focusTotalSec = 25 * 60;
     m.quickRemainSec = 0;
     m.word = L"serendipity";
     m.phonetic = L"/ˌserənˈdɪpəti/";
     m.meaning = L"n. 意外发现珍奇事物的运气";
     m.example = L"Finding this cafe was pure serendipity.";
-    m.knownCount = 3;
-    m.wordTotal = 22;
+    m.knownCount = 5;
+    m.wordTotal = 24;
+    m.memPercent = 62;
+    m.diskFreeGB = 128;
+    m.diskTotalGB = 476;
     return m;
 }
 
@@ -101,24 +110,35 @@ int wmain(int argc, wchar_t** argv) {
         }
 
         pet::PanelModel m = baseModel(avatar.get());
-        m.view = pet::PanelView::Home;
-        m.hoverId = pet::kPanelTasks;
-        renderAndSave(m, out + L"\\panel_home.png");
 
+        // 概览（悬停在一条任务的「去做」上）
+        m.view = pet::PanelView::Overview;
+        m.hoverId = pet::kPanelTaskGoBase + 1;
+        renderAndSave(m, out + L"\\panel_overview.png");
+
+        // 今日任务
         m.view = pet::PanelView::Tasks;
-        m.hoverId = pet::kPanelTaskRowBase + 1;
+        m.hoverId = pet::kPanelTaskGoBase + 2;
         renderAndSave(m, out + L"\\panel_tasks.png");
 
-        m.view = pet::PanelView::Reminders;
+        // 专注与提醒
+        m.view = pet::PanelView::Focus;
         m.focusOn = true;
         m.focusRemainSec = 18 * 60 + 42;
         m.quickRemainSec = 12 * 60 + 30;
-        m.hoverId = pet::kPanelFocus;
-        renderAndSave(m, out + L"\\panel_reminders.png");
+        m.hoverId = pet::kPanelFocusToggle;
+        renderAndSave(m, out + L"\\panel_focus.png");
 
+        // 每日一词
         m.view = pet::PanelView::Word;
+        m.wordKnownNow = false;
         m.hoverId = pet::kPanelWordKnown;
         renderAndSave(m, out + L"\\panel_word.png");
+
+        // 快捷工具
+        m.view = pet::PanelView::Tools;
+        m.hoverId = pet::kPanelToolBase + 0;
+        renderAndSave(m, out + L"\\panel_tools.png");
     }
     Gdiplus::GdiplusShutdown(token);
     return 0;

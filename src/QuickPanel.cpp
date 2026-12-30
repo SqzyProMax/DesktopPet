@@ -7,8 +7,10 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <cstring>
 #include <cwchar>
 #include <cstdio>
+#include <initializer_list>
 #include <string>
 
 namespace pet {
@@ -123,12 +125,106 @@ std::vector<std::wstring> splitLines(const std::wstring& text) {
 }
 
 std::wstring greetingForHour(int hour) {
-    if (hour >= 5 && hour < 9) return L"早安，主人～";
-    if (hour >= 9 && hour < 12) return L"上午好，主人～";
-    if (hour >= 12 && hour < 14) return L"中午好，主人～";
-    if (hour >= 14 && hour < 18) return L"下午好，主人～";
-    if (hour >= 18 && hour < 23) return L"晚上好，主人～";
-    return L"夜深了，主人～";
+    if (hour >= 5 && hour < 9) return L"早安";
+    if (hour >= 9 && hour < 12) return L"上午好";
+    if (hour >= 12 && hour < 14) return L"中午好";
+    if (hour >= 14 && hour < 18) return L"下午好";
+    if (hour >= 18 && hour < 23) return L"晚上好";
+    return L"夜深了";
+}
+
+bool containsAny(const std::wstring& s, std::initializer_list<const wchar_t*> keys) {
+    for (const wchar_t* k : keys) {
+        if (s.find(k) != std::wstring::npos) return true;
+    }
+    return false;
+}
+
+// 任务行尾的 |tag 动作标记
+int actionFromTag(const std::wstring& tag) {
+    if (tag == L"water") return kTaskActionWater;
+    if (tag == L"focus") return kTaskActionFocus;
+    if (tag == L"word") return kTaskActionWord;
+    if (tag == L"wechat") return kTaskActionWeChat;
+    if (tag == L"browse") return kTaskActionBrowse;
+    if (tag == L"break") return kTaskActionBreak;
+    if (tag == L"sleep") return kTaskActionSleep;
+    if (tag == L"note" || tag == L"notepad") return kTaskActionNotepad;
+    return kTaskActionNone;
+}
+
+const wchar_t* actionToTag(int action) {
+    switch (action) {
+        case kTaskActionWater: return L"water";
+        case kTaskActionFocus: return L"focus";
+        case kTaskActionWord: return L"word";
+        case kTaskActionWeChat: return L"wechat";
+        case kTaskActionBrowse: return L"browse";
+        case kTaskActionBreak: return L"break";
+        case kTaskActionSleep: return L"sleep";
+        case kTaskActionNotepad: return L"note";
+        default: return nullptr;
+    }
+}
+
+// 没写 |tag 的旧任务：按关键词猜一个最可能的动作
+int inferAction(const std::wstring& text) {
+    if (containsAny(text, {L"喝水", L"杯水", L"喝够"})) return kTaskActionWater;
+    if (containsAny(text, {L"睡", L"作息", L"上床"})) return kTaskActionSleep;
+    if (containsAny(text, {L"专注", L"番茄"})) return kTaskActionFocus;
+    if (containsAny(text, {L"单词", L"英语", L"背"})) return kTaskActionWord;
+    if (containsAny(text, {L"微信", L"消息", L"回复", L"聊天"})) return kTaskActionWeChat;
+    if (containsAny(text, {L"查资料", L"搜索", L"查一下", L"浏览", L"网页"})) {
+        return kTaskActionBrowse;
+    }
+    if (containsAny(text, {L"休息", L"起身", L"活动", L"拉伸"})) return kTaskActionBreak;
+    if (containsAny(text, {L"学习", L"工作", L"写代码", L"编程"})) return kTaskActionFocus;
+    return kTaskActionNone;
+}
+
+std::wstring urlEncode(const std::wstring& s) {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()),
+                                      nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return L"";
+    std::string bytes(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), bytes.data(), n,
+                        nullptr, nullptr);
+    static const wchar_t* kHex = L"0123456789ABCDEF";
+    std::wstring out;
+    for (unsigned char c : bytes) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~') {
+            out.push_back(static_cast<wchar_t>(c));
+        } else if (c == ' ') {
+            out.push_back(L'+');
+        } else {
+            out.push_back(L'%');
+            out.push_back(kHex[(c >> 4) & 0xF]);
+            out.push_back(kHex[c & 0xF]);
+        }
+    }
+    return out;
+}
+
+bool copyTextToClipboard(const std::wstring& s) {
+    if (!OpenClipboard(nullptr)) return false;
+    EmptyClipboard();
+    const size_t bytes = (s.size() + 1) * sizeof(wchar_t);
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    bool ok = false;
+    if (h != nullptr) {
+        void* p = GlobalLock(h);
+        if (p != nullptr) {
+            std::memcpy(p, s.c_str(), bytes);
+            GlobalUnlock(h);
+            if (SetClipboardData(CF_UNICODETEXT, h) != nullptr) ok = true;
+            else GlobalFree(h);
+        } else {
+            GlobalFree(h);
+        }
+    }
+    CloseClipboard();
+    return ok;
 }
 
 std::wstring todayLine() {
@@ -229,16 +325,19 @@ void QuickPanel::loadAssets() {
 }
 
 // ---- 数据：今日任务 ----
+// 文件格式：每行 [x] 任务内容 |动作标签（标签可省略，省略时按关键词推断）
 void QuickPanel::loadTasks() {
     tasks_.clear();
     taskDone_.clear();
+    taskAction_.clear();
     const std::wstring path = dataDir_ + L"\\tasks.txt";
     if (!fileExists(path)) {
         writeTextFile(path,
-                      L"喝够 8 杯水\r\n"
-                      L"专注学习或工作 2 小时\r\n"
-                      L"背 10 个英文单词\r\n"
-                      L"23:00 前上床休息\r\n");
+                      L"喝够 8 杯水 |water\r\n"
+                      L"专注工作 2 小时 |focus\r\n"
+                      L"背 10 个英文单词 |word\r\n"
+                      L"回复微信消息 |wechat\r\n"
+                      L"23:00 前上床休息 |sleep\r\n");
     }
     for (const std::wstring& raw : splitLines(readTextFile(path))) {
         std::wstring line = trim(raw);
@@ -250,8 +349,20 @@ void QuickPanel::loadTasks() {
             line = trim(line.substr(3));
         }
         if (line.empty()) continue;
+
+        int action = kTaskActionNone;
+        const size_t bar = line.find_last_of(L'|');
+        if (bar != std::wstring::npos) {
+            const std::wstring tag = trim(line.substr(bar + 1));
+            action = actionFromTag(tag);
+            if (action != kTaskActionNone) line = trim(line.substr(0, bar));
+        }
+        if (action == kTaskActionNone) action = inferAction(line);
+        if (line.empty()) continue;
+
         tasks_.push_back(line);
         taskDone_.push_back(done);
+        taskAction_.push_back(action);
     }
 }
 
@@ -259,8 +370,13 @@ void QuickPanel::saveTasks() {
     std::wstring out;
     for (size_t i = 0; i < tasks_.size(); ++i) {
         const bool done = i < taskDone_.size() && taskDone_[i];
+        const int action = i < taskAction_.size() ? taskAction_[i] : kTaskActionNone;
         out += done ? L"[x] " : L"";
         out += tasks_[i];
+        if (const wchar_t* tag = actionToTag(action)) {
+            out += L" |";
+            out += tag;
+        }
         out += L"\r\n";
     }
     writeTextFile(dataDir_ + L"\\tasks.txt", out);
@@ -317,8 +433,18 @@ void QuickPanel::buildModel(PanelModel& m) const {
     GetLocalTime(&st);
     m.greeting = greetingForHour(st.wHour);
     m.dateLine = todayLine();
-    m.tasks = tasks_;
-    m.taskDone = taskDone_;
+    {
+        wchar_t buf[16]{};
+        std::swprintf(buf, 16, L"%02d:%02d", st.wHour, st.wMinute);
+        m.clock = buf;
+    }
+    for (size_t i = 0; i < tasks_.size(); ++i) {
+        PanelTask t;
+        t.text = tasks_[i];
+        t.done = i < taskDone_.size() && taskDone_[i];
+        t.action = i < taskAction_.size() ? taskAction_[i] : inferAction(tasks_[i]);
+        m.tasks.push_back(t);
+    }
     m.waterOn = host_->waterReminderOn_;
     m.sitOn = host_->sitReminderOn_;
     m.focusOn = host_->focusEndMs_ != 0;
@@ -326,6 +452,7 @@ void QuickPanel::buildModel(PanelModel& m) const {
     m.focusRemainSec = m.focusOn && host_->focusEndMs_ > now
                            ? static_cast<int>((host_->focusEndMs_ - now) / 1000)
                            : 0;
+    m.focusTotalSec = 25 * 60;
     m.quickRemainSec = host_->quickReminderMs_ > now
                            ? static_cast<int>((host_->quickReminderMs_ - now) / 1000)
                            : 0;
@@ -337,9 +464,23 @@ void QuickPanel::buildModel(PanelModel& m) const {
         m.phonetic = words[wordIndex_].phonetic;
         m.meaning = words[wordIndex_].meaning;
         m.example = words[wordIndex_].example;
+        m.wordKnownNow =
+            std::find(known_.begin(), known_.end(), m.word) != known_.end();
     }
     m.wordTotal = static_cast<int>(count);
     m.knownCount = std::min<int>(static_cast<int>(known_.size()), m.wordTotal);
+
+    // 系统状态：内存占用 + C 盘空间
+    MEMORYSTATUSEX ms{};
+    ms.dwLength = sizeof(ms);
+    if (GlobalMemoryStatusEx(&ms)) {
+        m.memPercent = static_cast<int>(ms.dwMemoryLoad);
+    }
+    ULARGE_INTEGER freeBytes{}, totalBytes{}, totalFree{};
+    if (GetDiskFreeSpaceExW(L"C:\\", &freeBytes, &totalBytes, &totalFree)) {
+        m.diskFreeGB = static_cast<int>(freeBytes.QuadPart >> 30);
+        m.diskTotalGB = static_cast<int>(totalBytes.QuadPart >> 30);
+    }
 }
 
 void QuickPanel::ensureSurface(int w, int h) {
@@ -438,7 +579,7 @@ void QuickPanel::showNear(int petX, int petY) {
 
     loadTasks();
     loadKnown();
-    view_ = PanelView::Home;
+    view_ = PanelView::Overview;
     hoverId_ = kPanelNone;
 
     // 先量尺寸，好把面板放到宠物左上方
@@ -545,9 +686,9 @@ void QuickPanel::launchWeChat() {
     }
     if (ok) {
         hide();
-        petSay(L"微信启动啦，去聊天吧～", 2200);
+        petSay(L"微信已启动", 2200);
     } else {
-        petSay(L"没找到微信呢，确认一下安装位置吧～", 2800);
+        petSay(L"没找到微信，请确认一下安装位置", 2800);
     }
 }
 
@@ -558,42 +699,205 @@ void QuickPanel::openTasksInNotepad() {
     ShellExecuteW(nullptr, L"open", L"notepad.exe", cmd.c_str(), nullptr,
                   SW_SHOWNORMAL);
     hide();
-    petSay(L"改完保存，再点我就同步啦～", 2600);
+    petSay(L"已打开任务清单，保存后重新打开面板即可同步", 2800);
+}
+
+bool QuickPanel::shellOpen(const std::wstring& target, const std::wstring& args) {
+    const HINSTANCE r = ShellExecuteW(nullptr, L"open", target.c_str(),
+                                      args.empty() ? nullptr : args.c_str(), nullptr,
+                                      SW_SHOWNORMAL);
+    return reinterpret_cast<INT_PTR>(r) > 32;
+}
+
+void QuickPanel::launchSimple(const std::wstring& target, const std::wstring& args,
+                              const wchar_t* okMsg) {
+    if (shellOpen(target, args)) {
+        hide();
+        petSay(okMsg, 2200);
+    } else {
+        petSay(L"启动失败，系统里可能没有这个程序", 2600);
+    }
+}
+
+void QuickPanel::openUrl(const std::wstring& url) {
+    if (shellOpen(url)) {
+        hide();
+        petSay(L"已在浏览器中打开", 2200);
+    } else {
+        petSay(L"没能打开浏览器，检查一下默认浏览器设置吧", 2800);
+    }
+}
+
+void QuickPanel::launchBrowserSearch(const std::wstring& query) {
+    openUrl(L"https://www.bing.com/search?q=" + urlEncode(query));
+}
+
+void QuickPanel::copyWordToClipboard() {
+    std::size_t count = 0;
+    const WordEntry* words = wordList(count);
+    if (count == 0 || wordIndex_ >= count) return;
+    const std::wstring w = words[wordIndex_].word;
+    if (copyTextToClipboard(w)) {
+        petSay(L"已复制 " + w + L" 到剪贴板", 2400);
+    } else {
+        petSay(L"复制失败，剪贴板可能被占用了", 2400);
+    }
+}
+
+void QuickPanel::executeTaskAction(int action, const std::wstring& text) {
+    if (!host_) return;
+    switch (action) {
+        case kTaskActionWater:
+            petCheer();
+            petSay(L"该喝水啦，起身喝两口温水吧", 3200);
+            hide();  // 收起面板，让桌宠的气泡露出来
+            break;
+        case kTaskActionBreak:
+            host_->setQuickReminder(5);
+            petSay(L"好，5 分钟后提醒你起身活动一下", 2800);
+            hide();
+            break;
+        case kTaskActionSleep:
+            host_->setQuickReminder(30);
+            petSay(L"好，30 分钟后提醒你准备休息", 2800);
+            hide();
+            break;
+        case kTaskActionFocus:
+            view_ = PanelView::Focus;
+            hoverId_ = kPanelNone;
+            if (host_->focusEndMs_ == 0) {
+                host_->handleTrayCommand(Win32LayeredWindow::kMenuFocus);
+            }
+            break;
+        case kTaskActionWord:
+            loadKnown();
+            pickWord();
+            view_ = PanelView::Word;
+            hoverId_ = kPanelNone;
+            break;
+        case kTaskActionWeChat:
+            launchWeChat();
+            break;
+        case kTaskActionBrowse:
+            launchBrowserSearch(text);
+            break;
+        case kTaskActionNotepad:
+            openTasksInNotepad();
+            break;
+        default:
+            petSay(L"这条任务没有绑定动作，完成后打个勾就行", 2600);
+            break;
+    }
+}
+
+void QuickPanel::launchTool(int index, bool& stayOpen) {
+    stayOpen = false;
+    switch (index) {
+        case 0: launchWeChat(); return;
+        case 1: openUrl(L"https://www.bing.com"); return;
+        case 2: launchSimple(L"notepad.exe", L"", L"已打开记事本"); return;
+        case 3: launchSimple(L"calc.exe", L"", L"已打开计算器"); return;
+        case 4: launchSimple(L"explorer.exe", L"", L"已打开文件资源管理器"); return;
+        case 5: launchSimple(L"cmd.exe", L"", L"已打开命令提示符"); return;
+        case 6: launchSimple(L"ms-settings:", L"", L"已打开 Windows 设置"); return;
+        case 7: launchSimple(L"taskmgr.exe", L"", L"已打开任务管理器"); return;
+        case 8: launchSimple(L"mspaint.exe", L"", L"已打开画图"); return;
+        case 9:
+            launchSimple(L"explorer.exe", L"shell:RecycleBinFolder", L"已打开回收站");
+            return;
+        case 10:
+            view_ = PanelView::Focus;
+            hoverId_ = kPanelNone;
+            stayOpen = true;
+            return;
+        case 11:
+            loadKnown();
+            pickWord();
+            view_ = PanelView::Word;
+            hoverId_ = kPanelNone;
+            stayOpen = true;
+            return;
+        default:
+            return;
+    }
 }
 
 void QuickPanel::handleClick(int id) {
-    if (!host_) return;
-    if (id == kPanelNone) return;
+    if (!host_ || id == kPanelNone) return;
 
-    if (id == kPanelBack) {
-        view_ = PanelView::Home;
+    // 侧栏导航
+    if (id >= kPanelNavOverview && id <= kPanelNavTools) {
+        const PanelView views[5] = {PanelView::Overview, PanelView::Tasks, PanelView::Focus,
+                                    PanelView::Word, PanelView::Tools};
+        view_ = views[id - kPanelNavOverview];
+        hoverId_ = kPanelNone;
+        if (view_ == PanelView::Tasks) loadTasks();
+        if (view_ == PanelView::Word) {
+            loadKnown();
+            pickWord();
+        }
+        paint();
+        return;
+    }
+
+    // 概览统计卡 / 查看全部
+    if (id == kPanelStatTasks || id == kPanelOverviewAll) {
+        loadTasks();
+        view_ = PanelView::Tasks;
+        hoverId_ = kPanelNone;
+        paint();
+        return;
+    }
+    if (id == kPanelStatFocus) {
+        view_ = PanelView::Focus;
+        hoverId_ = kPanelNone;
+        paint();
+        return;
+    }
+    if (id == kPanelStatWord) {
+        loadKnown();
+        pickWord();
+        view_ = PanelView::Word;
         hoverId_ = kPanelNone;
         paint();
         return;
     }
 
+    // 任务：打勾 / 取消
+    if (id >= kPanelTaskCheckBase && id < kPanelTaskCheckBase + 8) {
+        const size_t idx = static_cast<size_t>(id - kPanelTaskCheckBase);
+        if (idx >= tasks_.size()) return;
+        if (idx >= taskDone_.size()) taskDone_.resize(tasks_.size(), false);
+        const bool nowDone = !taskDone_[idx];
+        taskDone_[idx] = nowDone;
+        saveTasks();
+        if (nowDone) {
+            int done = 0;
+            for (bool d : taskDone_) done += d ? 1 : 0;
+            petCheer();
+            if (done == static_cast<int>(tasks_.size())) {
+                petSay(L"今日任务全部完成，漂亮！", 3200);
+            } else {
+                petSay(L"完成一项，还剩 " +
+                           std::to_wstring(static_cast<int>(tasks_.size()) - done) + L" 项",
+                       2400);
+            }
+        }
+        paint();
+        return;
+    }
+
+    // 任务：去做（执行对应动作）
+    if (id >= kPanelTaskGoBase && id < kPanelTaskGoBase + 8) {
+        const size_t idx = static_cast<size_t>(id - kPanelTaskGoBase);
+        if (idx >= tasks_.size()) return;
+        if (idx >= taskAction_.size()) taskAction_.resize(tasks_.size(), kTaskActionNone);
+        executeTaskAction(taskAction_[idx], tasks_[idx]);
+        if (visible_) paint();
+        return;
+    }
+
     switch (id) {
-        case kPanelWeChat:
-            launchWeChat();
-            return;
-        case kPanelTasks:
-            loadTasks();
-            view_ = PanelView::Tasks;
-            hoverId_ = kPanelNone;
-            paint();
-            return;
-        case kPanelReminders:
-            view_ = PanelView::Reminders;
-            hoverId_ = kPanelNone;
-            paint();
-            return;
-        case kPanelWord:
-            loadKnown();
-            pickWord();
-            view_ = PanelView::Word;
-            hoverId_ = kPanelNone;
-            paint();
-            return;
         case kPanelEditTasks:
             openTasksInNotepad();
             return;
@@ -605,7 +909,7 @@ void QuickPanel::handleClick(int id) {
             host_->handleTrayCommand(Win32LayeredWindow::kMenuSit);
             paint();
             return;
-        case kPanelFocus:
+        case kPanelFocusToggle:
             host_->handleTrayCommand(Win32LayeredWindow::kMenuFocus);
             paint();
             return;
@@ -621,6 +925,10 @@ void QuickPanel::handleClick(int id) {
             host_->setQuickReminder(30);
             paint();
             return;
+        case kPanelQuick60:
+            host_->setQuickReminder(60);
+            paint();
+            return;
         case kPanelWordNext:
             pickWord();
             paint();
@@ -628,47 +936,55 @@ void QuickPanel::handleClick(int id) {
         case kPanelWordKnown: {
             std::size_t count = 0;
             const WordEntry* words = wordList(count);
-            std::wstring learned;
-            if (count > 0 && wordIndex_ < count) {
-                learned = words[wordIndex_].word;
-                if (std::find(known_.begin(), known_.end(), learned) == known_.end()) {
-                    known_.push_back(learned);
-                    saveKnown();
-                }
+            if (count == 0 || wordIndex_ >= count) return;
+            const std::wstring w = words[wordIndex_].word;
+            auto it = std::find(known_.begin(), known_.end(), w);
+            if (it == known_.end()) {
+                known_.push_back(w);
+                saveKnown();
+                petCheer();
+                petSay(L"已把 " + w + L" 记入已掌握单词", 2600);
+            } else {
+                known_.erase(it);
+                saveKnown();
+                petSay(L"已取消 " + w + L" 的掌握标记", 2200);
             }
-            pickWord();
-            petCheer();
-            petSay(L"记住 " + learned + L" 啦，你真棒！", 2800);
             paint();
             return;
         }
+        case kPanelWordCopy:
+            copyWordToClipboard();
+            return;
+        case kPanelWordLookup: {
+            std::size_t count = 0;
+            const WordEntry* words = wordList(count);
+            if (count == 0 || wordIndex_ >= count) return;
+            openUrl(L"https://dict.youdao.com/result?word=" +
+                    urlEncode(words[wordIndex_].word) + L"&lang=en");
+            return;
+        }
+        case kPanelQuickWeChat:
+            launchWeChat();
+            return;
+        case kPanelQuickBrowser:
+            openUrl(L"https://www.bing.com");
+            return;
+        case kPanelQuickNotepad:
+            launchSimple(L"notepad.exe", L"", L"已打开记事本");
+            return;
+        case kPanelQuickCalc:
+            launchSimple(L"calc.exe", L"", L"已打开计算器");
+            return;
         default:
             break;
     }
 
-    // 今日任务行：打勾 / 取消
-    if (id >= kPanelTaskRowBase && id < kPanelTaskRowBase + 6) {
-        const size_t idx = static_cast<size_t>(id - kPanelTaskRowBase);
-        if (idx < tasks_.size()) {
-            if (idx >= taskDone_.size()) taskDone_.resize(tasks_.size(), false);
-            const bool nowDone = !taskDone_[idx];
-            taskDone_[idx] = nowDone;
-            saveTasks();
-            int done = 0;
-            for (bool d : taskDone_) done += d ? 1 : 0;
-            if (nowDone) {
-                petCheer();
-                if (done == static_cast<int>(tasks_.size())) {
-                    petSay(L"今日任务全部完成啦，太厉害啦！", 3400);
-                } else {
-                    petSay(L"完成一项任务，真棒！还剩 " +
-                               std::to_wstring(static_cast<int>(tasks_.size()) - done) +
-                               L" 项",
-                           2600);
-                }
-            }
-            paint();
-        }
+    // 快捷工具页
+    if (id >= kPanelToolBase) {
+        bool stayOpen = false;
+        launchTool(id - kPanelToolBase, stayOpen);
+        if (stayOpen) paint();
+        else hide();
     }
 }
 
@@ -706,13 +1022,9 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
                 const uint64_t now = GetTickCount64();
-                const bool hasCountdown =
-                    view_ == PanelView::Reminders ||
-                    (view_ == PanelView::Home && host_ &&
-                     (host_->quickReminderMs_ != 0 || host_->focusEndMs_ != 0));
-                if (hasCountdown && now - lastCountdownPaintMs_ >= 450) {
+                if (now - lastCountdownPaintMs_ >= 900) {
                     lastCountdownPaintMs_ = now;
-                    paint();  // 刷新倒计时
+                    paint();  // 刷新时钟、倒计时与系统状态
                 }
             }
             return 0;

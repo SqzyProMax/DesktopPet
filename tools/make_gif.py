@@ -85,11 +85,11 @@ def make_banner():
     small_font = ImageFont.truetype(FONT_REG, 21)
 
     d = ImageDraw.Draw(bg)
-    d.text((72, 92), "蓝发小女仆 · 桌面宠物", font=title_font, fill=(46, 62, 102))
-    d.text((76, 180), "DesktopPet  ·  C++17 / Win32 原生  ·  零第三方依赖",
+    d.text((72, 92), "蓝发小女仆 · 桌面效率助手", font=title_font, fill=(46, 62, 102))
+    d.text((76, 180), "DesktopPet  ·  C++17 / Win32 原生  ·  零第三方依赖  ·  专业版面板",
            font=sub_font, fill=(86, 104, 150))
 
-    pills = ["快捷面板", "微信直达", "今日任务", "每日一词", "生活小助手"]
+    pills = ["专业面板", "任务直达", "专注计时", "快捷启动", "每日一词"]
     x, y = 76, 244
     for p in pills:
         tw = d.textlength(p, font=pill_font)

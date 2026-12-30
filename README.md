@@ -9,7 +9,7 @@
   <img alt="license" src="https://img.shields.io/badge/license-MIT-f2a65a?style=flat-square" />
 </p>
 
-一只住在 Windows 桌面上的蓝发小女仆，也是你的**个人小助手**：透明无边框、始终置顶、可拖到任意位置。**点她一下**会弹出一张精致的圆角快捷面板——一键打开微信、打勾今日任务、设置提醒与专注计时、背一个英文单词；平时她只安静地呼吸、眨眼、视线跟着鼠标走，不再乱蹦乱跳。右键会挥手告别并缩小消失，全程不弹一个对话框。
+一只住在 Windows 桌面上的蓝发小女仆，也是你的**桌面效率助手**：透明无边框、始终置顶、可拖到任意位置。**点她一下**会弹出一个专业版效率面板——左侧导航栏 + 五个页面：概览、今日任务、专注提醒、每日一词、快捷工具。任务清单里每一条都能绑定动作并点「去做」直达（启动专注计时、打开微信、搜索资料、背单词……）；平时她只安静地呼吸、眨眼、视线跟着鼠标走。右键会挥手告别并缩小消失，全程不弹一个对话框。
 
 ![preview](docs/preview.gif)
 
@@ -17,11 +17,14 @@
 
 ## ✨ 特性
 
-- **高颜值快捷面板**：自绘分层圆角卡片（软阴影、暖色渐变头部、彩色图标徽章、悬停高亮），四个页面切换底边固定不跳动；`WS_EX_NOACTIVATE` 不抢焦点，点空白处或按 Esc 自动收起
-- **微信聊天**：面板里点「微信聊天」直接启动微信（自动探测 `Weixin.exe` / `WeChat.exe` 常见路径与注册表）
-- **今日任务**：把今天要做的事写进清单，在面板里点圆圈打勾、自动保存；全部完成会冒爱心庆祝；可一键用记事本编辑清单
-- **提醒与专注**：喝水提醒（每 45 分钟）、久坐提醒（每 60 分钟）、25 分钟专注计时，还有 5 / 15 / 30 分钟临时提醒；全部只用气泡 + 爱心动作提醒，不弹系统通知
-- **每日一词**：内置 24 个常用英文单词卡片（单词 / 音标 / 释义 / 例句），「换一个」随机抽取，「我记住了」记入已学词库并持久化
+**专业版效率面板**（左侧导航栏 + 内容区，560px 宽，统一的线性图标与克制的蓝灰配色，正文字号 14px / `Microsoft YaHei UI` / `AntiAliasGridFit`，清晰不糊）：
+
+- **概览**：今日待办 / 专注计时 / 每日一词三张统计卡（带进度条）、今日待办前三条可直接「去做」、四个快捷入口（微信 / 浏览器 / 记事本 / 计算器）
+- **今日任务 · 直达动作**：每条任务带动作标签与「去做 →」按钮——点「去做」立即切到专注计时、打开微信、跳到单词页、调用浏览器搜索任务文本、设好休息/作息提醒或弹出喝水提醒；点圆圈打勾自动保存，全部完成会冒爱心庆祝；行尾用 `|water` `|focus` `|word` `|wechat` `|browse` `|break` `|sleep` `|note` 指定动作，省略时按关键词自动推断
+- **专注提醒**：环形倒计时 + 开始/结束专注、喝水（每 45 分钟）/ 久坐（每 60 分钟）开关、5 / 15 / 30 / 60 分钟临时提醒；全部只用气泡 + 爱心提醒，不弹系统通知
+- **每日一词**：单词卡（音标 / 释义 / 例句 / 已掌握标记）、换一个、标记已掌握（可撤销）、复制到剪贴板、用有道词典在线查词、词库进度条；已掌握单词持久化
+- **快捷工具**：微信、浏览器、记事本、计算器、资源管理器、终端、系统设置、任务管理器、画图、回收站，以及「开始专注」「每日一词」内置跳转，共 12 个入口；底部显示内存占用与 C 盘可用空间
+- **面板不抢焦点**：`WS_EX_NOACTIVATE`，点空白处 / 按 Esc / 再点桌宠收起，切换页面底边固定不跳动，每 0.9 秒刷新时钟、倒计时与系统状态
 - **安静有质感的桌宠**：呼吸、眨眼点头、轻微摆动、视线与身体微微朝向鼠标（Live2D 风格程序化绑定）、地面柔和投影、待机时偶尔闪烁的几颗小星光、白色圆角气泡台词
 - **原生 Win32，零第三方依赖**：只用 Windows SDK 自带的 `user32` / `gdi32` / `gdiplus` / `shell32` / `advapi32`，单个 exe 约 450 KB
 - **真·透明窗口**：`WS_EX_LAYERED` + `UpdateLayeredWindow(AC_SRC_ALPHA)` + 预乘 Alpha 32 位 DIB 画布，边缘平滑不发黑
@@ -52,7 +55,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Uninstal
 
 | 操作 | 效果 |
 |---|---|
-| **左键单击** | 弹出 / 收起**快捷助手面板**（不再播放随机蹦跳动作） |
+| **左键单击** | 弹出 / 收起**效率面板**（不再播放随机蹦跳动作） |
 | 左键按住拖动 | 移到屏幕任意位置（自动限制在虚拟桌面内），拖动时身体随速度微微倾斜 |
 | 双击 | 打开快捷助手面板 |
 | 移动鼠标 | 宠物的视线与身体会微微转向光标方向（Live2D 风格跟随） |
@@ -63,24 +66,50 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Uninstal
 
 事件日志通过 `OutputDebugStringW` 输出，可用 Visual Studio「输出」窗口或 Sysinternals DebugView 查看。
 
-## 🪟 快捷助手面板
+## 🪟 效率面板（专业版）
 
 ![panel](docs/panel.png)
 
-| 页面 | 内容 | 数据 / 行为 |
-|---|---|---|
-| **首页** | 宠物头像 + 时段问候 + 日期，四个入口一行一款：微信聊天 / 今日任务 / 提醒与专注 / 每日一词 | 右上角「助手在线」小胶囊，悬停有浅蓝高亮 |
-| **微信聊天** | 一键启动微信 | 依次探测 `C:\Program Files\Tencent\Weixin\Weixin.exe`、`...\WeChat\WeChat.exe` 等常见路径与注册表；找不到会用气泡提示 |
-| **今日任务** | 清单打勾，右上角显示 `已完成/总数`，全部完成后变成「全部完成」 | 数据存于 `%LOCALAPPDATA%\DesktopPet\tasks.txt`；首次运行自动生成 4 条示例任务；点「编辑任务清单」用记事本打开，改完保存重新打开即可同步 |
-| **提醒与专注** | 喝水提醒 / 久坐提醒两个开关、25 分钟专注计时（带实时倒计时）、5 / 15 / 30 分钟临时提醒 | 与托盘的「生活小助手」共用同一份状态；到点用气泡 + 爱心提醒 |
-| **每日一词** | 单词大卡（单词、音标、释义、例句）+「换一个」「我记住了」 | 词库在 `include/PetWords.h`（24 个常用词）；已记单词存于 `%LOCALAPPDATA%\DesktopPet\words_known.txt`，优先抽没记住的词 |
+面板是独立的 `WS_EX_NOACTIVATE` 圆角分层窗口：左侧导航栏 + 右侧内容区，五个页面切换时**底边固定**、不会上下跳动。
 
-面板小细节：
+| 页面 | 内容 |
+|---|---|
+| **概览** | 三张统计卡：今日待办（已完成 / 总数 + 进度条）、专注计时（进行中显示倒计时与进度）、每日一词（已记 / 总数）；下方「今日待办」列出前三条并可直接「去做」，再下面四个快捷入口：微信 / 浏览器 / 记事本 / 计算器 |
+| **今日任务** | 顶部进度卡（已完成 x / y + 百分比），任务行：勾选框 · 任务文字 · 动作标签 · 「去做 →」按钮；底部虚线框「新建 / 编辑任务清单」；全部完成时进度条变绿并触发桌宠庆祝 |
+| **专注提醒** | 左侧环形倒计时（25 分钟一轮），开始 / 结束专注按钮；喝水提醒（每 45 分钟）、久坐提醒（每 60 分钟）两个开关；下方临时提醒 5 / 15 / 30 / 60 分钟按钮，已设置时实时显示剩余时间 |
+| **每日一词** | 单词卡（WORD OF THE DAY、音标、释义、例句、已掌握标签），按钮：换一个 / 标记已掌握（可撤销）/ 复制 / 在线查词；底部词库进度条 |
+| **快捷工具** | 4×3 网格：微信、浏览器、记事本、计算器、资源管理器、终端、系统设置、任务管理器、画图、回收站、开始专注、每日一词；底部显示「内存占用 & C 盘可用空间」 |
 
-- 面板是不抢焦点的独立圆角分层窗口（`WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`），可以一边看面板一边做别的事
-- 点击面板外的任意空白处、或按 `Esc` 会自动收起；再次点击桌宠也会收起
-- 切换子页面时面板底边位置保持不变，不会上下跳动；显示倒计时时每 0.5 秒自动刷新
-- 重置任务 / 单词记录：删除 `%LOCALAPPDATA%\DesktopPet\tasks.txt` 或 `words_known.txt` 即可
+### 任务的「去做」直达动作
+
+任务清单保存在 `%LOCALAPPDATA%\DesktopPet\tasks.txt`，每行一条：`[x]` 表示已完成，行尾用 `|tag` 指定「去做」要执行的动作；不写 tag 时会按关键词自动推断（含「水」→ water、「专注/番茄」→ focus、「睡/上床」→ sleep……）。
+
+| 行尾标签 | 点「去做」后发生什么 |
+|---|---|
+| `\|water` | 桌宠提醒你起身喝水（气泡 + 爱心），并收起面板 |
+| `\|focus` | 切到「专注提醒」页，若未开始则立即启动 25 分钟专注计时 |
+| `\|word` | 切到「每日一词」页，抽一个单词来记 |
+| `\|wechat` | 启动微信（自动探测 `Weixin.exe` / `WeChat.exe` 常见路径与注册表） |
+| `\|browse` | 用默认浏览器搜索该任务文本（Bing 搜索） |
+| `\|break` | 设置 5 分钟后的临时提醒：起身活动一下 |
+| `\|sleep` | 设置 30 分钟后的临时提醒：准备休息 |
+| `\|note` | 用记事本打开任务清单 |
+
+默认示例清单：
+
+```text
+喝够 8 杯水 |water
+专注工作 2 小时 |focus
+背 10 个英文单词 |word
+回复微信消息 |wechat
+23:00 前上床休息 |sleep
+```
+
+- 打勾 / 取消打勾会立刻写回 `tasks.txt`（保留 `|tag`）；面板最多显示前 6 条
+- 已掌握单词存于 `%LOCALAPPDATA%\DesktopPet\words_known.txt`，优先抽取没掌握的词
+- 重置任务 / 单词记录：删除这两个文件即可
+- 点空白处、按 `Esc`、再点桌宠或右键桌宠告别都会收起面板
+- 面板打开时不会抢走键盘焦点，可以一边看面板一边在别的软件里打字
 
 ## 🧩 程序组成
 
@@ -95,9 +124,9 @@ DesktopPet/
 │   ├── VectorPetRenderer    内置矢量小团子（没放图片时的兜底）
 │   ├── PetEffects.h         星光、爱心、气泡台词（两套渲染器共用）
 │   └── PetPhrases.h         气泡台词表（想换词只改这里）
-├── QuickPanel (快捷助手面板)
-│   ├── QuickPanelUi.h/.cpp  面板的纯绘制层：四页面布局、悬停态、命中区域
-│   ├── QuickPanel.h/.cpp    面板窗口：数据读写、微信启动、任务/单词/提醒动作
+├── QuickPanel (效率面板 · 专业版)
+│   ├── QuickPanelUi.h/.cpp  纯绘制层：侧栏 + 五页面布局、线性图标、悬停态、命中区域
+│   ├── QuickPanel.h/.cpp    面板窗口：数据读写、任务动作分发、程序启动、剪贴板/查词
 │   └── PetWords.h           每日一词词库
 └── Win32LayeredWindow       平台层：透明置顶窗、定时器、拖动、托盘、生活小助手计时、弹出面板
 ```
@@ -113,8 +142,8 @@ DesktopPet/
 | **特效** | `include/PetEffects.h` | 待机星光、头顶爱心、白色圆角气泡台词（画在画布坐标系） | GDI+ |
 | **台词表** | `include/PetPhrases.h` | 日常台词、拖动台词、喝水/久坐提醒与时段问候 | 无 |
 | **词库** | `include/PetWords.h` | 24 个英文单词（单词/音标/释义/例句） | 无 |
-| **面板绘制层** | `include/QuickPanelUi.h` `src/QuickPanelUi.cpp` | 纯函数 `renderQuickPanel()`：把 `PanelModel` 画成面板并输出命中区域，可离屏预览 | GDI+ |
-| **面板窗口** | `include/QuickPanel.h` `src/QuickPanel.cpp` | 面板分层窗口、悬停/点击分发、任务与单词文件读写、启动微信/记事本 | `QuickPanelUi` `QuickPanel` |
+| **面板绘制层** | `include/QuickPanelUi.h` `src/QuickPanelUi.cpp` | 纯函数 `renderQuickPanel()`：侧栏 + 五页面、线性图标、开关/按钮/进度条，把 `PanelModel` 画成面板并输出命中区域，可离屏预览 | GDI+ |
+| **面板窗口** | `include/QuickPanel.h` `src/QuickPanel.cpp` | 面板分层窗口、悬停/点击分发、任务解析与 `|tag` 动作保存、执行直达动作、启动 12 个快捷工具、剪贴板复制、查词 URL 编码、内存/磁盘状态 | `QuickPanelUi` `QuickPanel` `advapi32` |
 | **窗口平台层** | `include/Win32LayeredWindow.h` `src/Win32LayeredWindow.cpp` | `WS_EX_LAYERED` 透明置顶窗、约 30 FPS 定时器、拖动/点击/右键、退出、托盘图标与菜单、视线跟随、生活小助手计时 | `user32` `gdi32` `gdiplus` `shell32` `advapi32` |
 | **素材与图标** | `assets/pet.png` `resources/app.ico` `resources/DesktopPet.rc` | 宠物立绘、应用图标（7 种尺寸嵌进 exe） | — |
 | **部署与发布** | `scripts/` `.github/workflows/` | 桌面部署、便携 zip 打包、GitHub Actions（构建 + 标签自动发布） | — |
@@ -138,8 +167,8 @@ DesktopPet/
                   │ tick()/输入     │ drawFrame    │ showNear()/动作回调
           ┌───────▼────────┐ ┌─────▼──────────┐ ┌─▼────────────────────────┐
           │  DesktopPet    │ │  IPetRenderer  │ │  QuickPanel（独立圆角弹窗）│
-          │ 纯逻辑状态机    │ │ Image/Vector   │ │  Home/Tasks/Reminders/Word│
-          │ 产出 PetFrame  │ │ + PetEffects   │ │  微信·任务·提醒·每日一词   │
+          │ 纯逻辑状态机    │ │ Image/Vector   │ │ Overview/Tasks/Focus/Word │
+          │ 产出 PetFrame  │ │ + PetEffects   │ │ Tools · 任务直达动作      │
           └───────┬────────┘ └────────────────┘ └─┬────────────────────────┘
                   │ PetEvent 回调                  │ 读写 %LOCALAPPDATA%\DesktopPet
           ┌───────▼────────┐                       ▼
@@ -148,7 +177,7 @@ DesktopPet/
 ```
 
 - **状态机与窗口层解耦**：`DesktopPet` 只产出 `PetFrame` 与 `PetEvent`，可以原样搬到 Qt / macOS / Linux。
-- **面板绘制与数据分离**：`QuickPanelUi` 是纯绘制函数，`tools/panel_preview.cpp` 可以脱离窗口直接把四页渲染成 PNG（即上面的展示图）。
+- **面板绘制与数据分离**：`QuickPanelUi` 是纯绘制函数，`tools/panel_preview.cpp` 可以脱离窗口直接把五页渲染成 PNG（即上面的展示图）。
 - **渲染可替换**：`ImagePetRenderer` 和 `VectorPetRenderer` 都实现 `IPetRenderer`，`main.cpp` 里换一行就能换渲染方式。
 - **GDI+ 生命周期**：`WinMain` 第一行的 `GdiplusLifetime` 保证任何 `Bitmap/Graphics` 都在 GDI+ 启动后才创建、关闭后才析构。
 
@@ -220,15 +249,15 @@ cmake --build build --config Release
 **自动发布**：推送 `v*` 标签即可，`.github/workflows/release.yml` 会用 MSVC + CMake 自动构建，并把 `DesktopPet-<version>-win-x64.zip` 上传到 GitHub Releases：
 
 ```bash
-git tag v2.0.0
-git push origin v2.0.0
+git tag v3.0.0
+git push origin v3.0.0
 ```
 
 **本地手动打包**（可选）：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version 2.0.0
-# 产物：dist/DesktopPet-2.0.0-win-x64.zip
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version 3.0.0
+# 产物：dist/DesktopPet-3.0.0-win-x64.zip
 ```
 
 - `.gitignore` 已忽略 `build/`、`dist/`、`DesktopPet.exe`，二进制通过 **Releases** 分发
@@ -262,7 +291,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version
 | 专注计时 | 按需开启，25 分钟 | 开始后安静陪你专注，结束时提醒休息，可随时停止 |
 | 临时提醒 | 按需 | 面板里点 5 / 15 / 30 分钟，到点气泡提醒 |
 
-- 入口：**点击桌宠 → 快捷面板 → 提醒与专注**，或 **托盘图标右键 → 生活小助手**
+- 入口：**点击桌宠 → 效率面板 → 专注提醒**，或 **托盘图标右键 → 生活小助手**
 - 自定义间隔：改 `src/Win32LayeredWindow.cpp` 顶部的 `kWaterIntervalMs` / `kSitIntervalMs` / `kFocusMs`
 - 自定义提醒台词：改 `include/PetPhrases.h` 的 `pickWaterPhrase` / `pickSitPhrase` / `greetingForHour`
 - 即使选择「暂停动画」，计时和提醒依然有效（此时只冒气泡、不做动作，气泡也会正常淡出）
@@ -292,7 +321,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version
 
 ## ⚠️ 已知限制
 
-- **任务清单**：面板最多显示前 6 条任务（超出部分仍保留在 `tasks.txt` 中，不会在保存时丢失），更多任务建议直接在记事本里整理
+- **任务清单**：面板最多显示前 6 条任务（超出部分仍保留在 `tasks.txt` 中，不会在保存时丢失），更多任务建议直接在记事本里整理；「去做」动作通过行尾 `|tag` 指定、缺省按关键词推断
+- **快捷工具**：调用系统自带程序（`notepad.exe`、`calc.exe`、`explorer.exe`、`cmd.exe`、`taskmgr.exe`、`mspaint.exe`、`ms-settings:`）与默认浏览器，若系统被精简或改名可能启动失败（会用气泡提示）
 - **微信聊天**：只负责启动微信客户端，不会自动打开某个聊天窗口；若你的微信装在非常规路径且未写注册表，可能探测不到（会气泡提示）
 - **数据位置**：任务与已记单词保存在 `%LOCALAPPDATA%\DesktopPet\`，卸载时可一并删除
 - 透明矩形区域虽不响应宠物拖动（按 Alpha 判定），但窗口仍会接收鼠标消息，不能自动穿透到底层桌面图标；若要穿透，可在鼠标离开身体时临时加上 `WS_EX_TRANSPARENT`

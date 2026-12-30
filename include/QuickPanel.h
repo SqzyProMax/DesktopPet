@@ -53,6 +53,14 @@ private:
     void petCheer();
     void launchWeChat();
     void openTasksInNotepad();
+    bool shellOpen(const std::wstring& target, const std::wstring& args = L"");
+    void launchSimple(const std::wstring& target, const std::wstring& args,
+                      const wchar_t* okMsg);
+    void openUrl(const std::wstring& url);
+    void launchBrowserSearch(const std::wstring& query);
+    void launchTool(int index, bool& stayOpen);
+    void executeTaskAction(int action, const std::wstring& text);
+    void copyWordToClipboard();
 
     HINSTANCE hInst_ = nullptr;
     Win32LayeredWindow* host_ = nullptr;
@@ -69,7 +77,7 @@ private:
     std::unique_ptr<Gdiplus::Graphics> graphics_;
     std::unique_ptr<Gdiplus::Bitmap> avatar_;
 
-    PanelView view_ = PanelView::Home;
+    PanelView view_ = PanelView::Overview;
     std::vector<PanelHit> hits_;
     int hoverId_ = kPanelNone;
     int width_ = 0;
@@ -83,6 +91,7 @@ private:
 
     std::vector<std::wstring> tasks_;
     std::vector<bool> taskDone_;
+    std::vector<int> taskAction_;
     std::vector<std::wstring> known_;
     size_t wordIndex_ = 0;
     std::wstring dataDir_;

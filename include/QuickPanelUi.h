@@ -14,58 +14,156 @@
 
 namespace pet {
 
-// 快捷助手面板的四个页面
+// 助手面板的五个页面（左侧导航栏切换）
 enum class PanelView {
-    Home,       // 首页：微信 / 今日任务 / 提醒与专注 / 每日一词
-    Tasks,      // 今日任务清单
-    Reminders,  // 提醒开关与专注计时
-    Word        // 每日一词
+    Overview,  // 概览：数据卡 + 今日待办 + 快捷入口
+    Tasks,     // 今日任务：每条任务都能「去做」直达对应工具
+    Focus,     // 专注与提醒：番茄计时、喝水/久坐开关、临时提醒
+    Word,      // 每日一词
+    Tools      // 快捷工具：常用程序一键启动
+};
+
+// 任务的「去做」动作类型（写在 tasks.txt 行尾，如：背 10 个单词 |word）
+enum PanelTaskAction {
+    kTaskActionNone = 0,
+    kTaskActionWater,    // 喝水：气泡提醒 + 开心一下
+    kTaskActionFocus,    // 专注：启动 25 分钟番茄计时
+    kTaskActionWord,     // 单词：跳到每日一词
+    kTaskActionWeChat,   // 微信：启动微信
+    kTaskActionBrowse,   // 浏览：用默认浏览器搜索任务文本
+    kTaskActionBreak,    // 休息：设 5 分钟后提醒起身活动
+    kTaskActionSleep,    // 作息：设 30 分钟后提醒休息
+    kTaskActionNotepad   // 记录：用记事本打开任务清单
+};
+
+struct PanelTask {
+    std::wstring text;
+    bool done = false;
+    int action = kTaskActionNone;
 };
 
 // 面板里可点击元素的 id（QuickPanel 按 id 分发动作）
 enum PanelHitId {
     kPanelNone = 0,
-    kPanelBack = 1,
-    kPanelWeChat = 10,
-    kPanelTasks = 11,
-    kPanelReminders = 12,
-    kPanelWord = 13,
-    kPanelTaskRowBase = 20,  // 20 + 行号
-    kPanelEditTasks = 29,
-    kPanelWater = 40,
-    kPanelSit = 41,
-    kPanelFocus = 42,
+    kPanelNavOverview = 1,
+    kPanelNavTasks = 2,
+    kPanelNavFocus = 3,
+    kPanelNavWord = 4,
+    kPanelNavTools = 5,
+
+    kPanelStatTasks = 10,   // 概览：待办统计卡 -> 任务页
+    kPanelStatFocus = 11,   // 概览：专注统计卡 -> 专注页
+    kPanelStatWord = 12,    // 概览：单词统计卡 -> 单词页
+    kPanelOverviewAll = 13, // 概览：查看全部待办
+
+    kPanelTaskCheckBase = 20,  // 20 + 行号：打勾 / 取消
+    kPanelTaskGoBase = 30,     // 30 + 行号：去做（执行对应动作）
+    kPanelEditTasks = 38,      // 新建 / 编辑任务清单（记事本）
+
+    kPanelWater = 40,      // 喝水提醒开关
+    kPanelSit = 41,        // 久坐提醒开关
+    kPanelFocusToggle = 42,// 开始 / 停止专注
     kPanelQuick5 = 45,
     kPanelQuick15 = 46,
     kPanelQuick30 = 47,
+    kPanelQuick60 = 48,
+
     kPanelWordNext = 50,
-    kPanelWordKnown = 51
+    kPanelWordKnown = 51,
+    kPanelWordCopy = 52,
+    kPanelWordLookup = 53,
+
+    kPanelQuickWeChat = 60,   // 概览页快捷入口
+    kPanelQuickBrowser = 61,
+    kPanelQuickNotepad = 62,
+    kPanelQuickCalc = 63,
+
+    kPanelToolBase = 70       // 70 + 工具序号（快捷工具页）
 };
+
+// 图标种类（面板自绘线性图标）
+enum PanelIcon {
+    kIconDashboard = 0,
+    kIconTasks,
+    kIconTimer,
+    kIconBook,
+    kIconApps,
+    kIconChat,
+    kIconGlobe,
+    kIconNote,
+    kIconCalc,
+    kIconFolder,
+    kIconTerminal,
+    kIconSliders,
+    kIconPulse,
+    kIconPalette,
+    kIconBin,
+    kIconDroplet,
+    kIconArrowRight,
+    kIconCopy,
+    kIconExternal,
+    kIconRefresh,
+    kIconCheck,
+    kIconClock,
+    kIconSearch,
+    kIconPlus
+};
+
+struct PanelToolDef {
+    const wchar_t* name;
+    int icon;
+};
+
+// 快捷工具页的 12 个入口（索引 0..11，最后两个为内置页面跳转）
+inline const PanelToolDef* panelTools(size_t& count) {
+    static const PanelToolDef kTools[] = {
+        {L"微信", kIconChat},
+        {L"浏览器", kIconGlobe},
+        {L"记事本", kIconNote},
+        {L"计算器", kIconCalc},
+        {L"资源管理器", kIconFolder},
+        {L"终端", kIconTerminal},
+        {L"系统设置", kIconSliders},
+        {L"任务管理器", kIconPulse},
+        {L"画图", kIconPalette},
+        {L"回收站", kIconBin},
+        {L"开始专注", kIconTimer},
+        {L"每日一词", kIconBook}
+    };
+    count = sizeof(kTools) / sizeof(kTools[0]);
+    return kTools;
+}
 
 // 渲染面板需要的一帧数据（纯数据，不依赖窗口）
 struct PanelModel {
-    PanelView view = PanelView::Home;
+    PanelView view = PanelView::Overview;
     int hoverId = kPanelNone;
     Gdiplus::Bitmap* avatar = nullptr;  // 非拥有，可为空（DrawImage 需要非 const）
 
-    std::wstring greeting;
-    std::wstring dateLine;
+    std::wstring greeting;  // 「下午好」
+    std::wstring dateLine;  // 「12月30日 周三」
+    std::wstring clock;     // 「20:21」
 
-    std::vector<std::wstring> tasks;
-    std::vector<bool> taskDone;
+    std::vector<PanelTask> tasks;
 
     bool waterOn = true;
     bool sitOn = true;
     bool focusOn = false;
     int focusRemainSec = 0;
+    int focusTotalSec = 1500;
     int quickRemainSec = 0;
 
     std::wstring word;
     std::wstring phonetic;
     std::wstring meaning;
     std::wstring example;
+    bool wordKnownNow = false;
     int knownCount = 0;
     int wordTotal = 0;
+
+    int memPercent = 0;   // 系统内存占用百分比
+    int diskFreeGB = 0;   // C 盘可用空间
+    int diskTotalGB = 0;  // C 盘总容量
 };
 
 struct PanelHit {
