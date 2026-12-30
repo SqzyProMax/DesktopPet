@@ -59,7 +59,7 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
 
     // 旋转/整体缩放只作用于宠物本体，绕身体中心进行；视线会让它微微前倾
     const Gdiplus::GraphicsState saved = g.Save();
-    const float rotation = frame.tiltDeg + frame.spinDeg + frame.lookX * 3.5f;
+    const float rotation = frame.tiltDeg + frame.lookX * 3.5f;
     const float uniform = std::max(0.05f, frame.scale);
     {
         // GDI+ 的 Append 按调用顺序作用：身体中心旋转 -> 缩放 -> 对齐脚底锚点

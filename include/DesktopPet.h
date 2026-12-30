@@ -57,7 +57,6 @@ private:
     enum class Reaction {
         Jump,    // 跳一下（压扁 -> 腾空 -> 回弹）
         Wiggle,  // 摇头晃脑
-        Spin,    // 原地转个圈
         Hearts   // 害羞晃两下，头顶冒爱心
     };
 

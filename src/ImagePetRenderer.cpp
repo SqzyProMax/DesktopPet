@@ -342,17 +342,11 @@ void ImagePetRenderer::buildTransform(const PetFrame& frame, int imgW, int imgH,
     const float lookShiftY = frame.lookY * 3.2f + 1.5f * frame.blink;
 
     // 注意：GDI+ 的 MatrixOrderAppend 是「按调用顺序依次作用」到点上。
-    // 因此按 图像坐标 -> 底边中心归零 -> 缩放 -> 绕身体中心自转 -> 绕脚底倾斜 -> 平移到锚点
+    // 因此按 图像坐标 -> 底边中心归零 -> 缩放 -> 绕脚底倾斜 -> 平移到锚点
     // 的顺序依次追加。
     out.Reset();
     out.Translate(-imgW * 0.5f, -static_cast<float>(imgH), Gdiplus::MatrixOrderAppend);
     out.Scale(sx, sy, Gdiplus::MatrixOrderAppend);
-    if (std::abs(frame.spinDeg) > 0.01f) {
-        const float centerY = -static_cast<float>(imgH) * sy * 0.5f;
-        out.Translate(0.0f, -centerY, Gdiplus::MatrixOrderAppend);
-        out.Rotate(frame.spinDeg, Gdiplus::MatrixOrderAppend);
-        out.Translate(0.0f, centerY, Gdiplus::MatrixOrderAppend);
-    }
     out.Rotate(lookTilt, Gdiplus::MatrixOrderAppend);
     out.Translate(kAnchorX + lookShiftX,
                   kAnchorY - frame.jumpOffset + lookShiftY,

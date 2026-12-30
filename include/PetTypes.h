@@ -43,7 +43,6 @@ struct PetFrame {
     float jumpOffset = 0.0f;    // >0 表示向上跳跃的像素数
     float squash = 1.0f;        // 纵向缩放：<1 压扁，>1 拉伸
     float tiltDeg = 0.0f;       // 倾斜角度（拖动 / 摇头晃脑 / 告别挥手）
-    float spinDeg = 0.0f;       // 绕身体中心的额外旋转角度（转圈动作）
     float scale = 1.0f;         // 整体缩放（退出时缩小消失）
     float hearts = 0.0f;        // 0..1，头顶飘起小爱心的进度
 

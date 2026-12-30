@@ -83,7 +83,7 @@ int wmain(int argc, wchar_t** argv) {
             pet.tick();
             capture();
         }
-        // 2. 连点四次：在固定种子下依次是 摇头晃脑 / 转圈 / 冒爱心 / 跳跃
+        // 2. 连点四次：随机展示 摇头晃脑 / 冒爱心 / 跳跃（不再有转圈）
         for (int k = 0; k < 4; ++k) {
             pet.setLook({0.0f, 0.1f});
             pet.tap({170.0f, 220.0f}, {0.0f, 0.0f});

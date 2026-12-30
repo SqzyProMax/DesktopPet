@@ -13,7 +13,6 @@ constexpr uint32_t kBlinkPeriodMs = 3700;
 constexpr uint32_t kBlinkDurationMs = 170;
 constexpr uint32_t kJumpMs = 760;
 constexpr uint32_t kWiggleMs = 820;
-constexpr uint32_t kSpinMs = 920;
 constexpr uint32_t kHeartsMs = 1000;
 constexpr uint32_t kExitMs = 1050;
 constexpr uint32_t kIdleActionMinMs = 8000;
@@ -25,12 +24,6 @@ float clampf(float v, float lo, float hi) {
 
 float smoothStep(float t) {
     return t * t * (3.0f - 2.0f * t);
-}
-
-// easeInOutCubic：转圈这种有头有尾的动作更顺
-float easeInOutCubic(float t) {
-    return t < 0.5f ? 4.0f * t * t * t
-                    : 1.0f - std::pow(-2.0f * t + 2.0f, 3.0f) * 0.5f;
 }
 
 }  // namespace
@@ -65,9 +58,6 @@ void DesktopPet::startReaction(Reaction reaction) {
             break;
         case Reaction::Wiggle:
             reactionDurationMs_ = kWiggleMs;
-            break;
-        case Reaction::Spin:
-            reactionDurationMs_ = kSpinMs;
             break;
         case Reaction::Hearts:
             reactionDurationMs_ = kHeartsMs;
@@ -106,10 +96,9 @@ void DesktopPet::tick() {
         exitMs_ += kTickMs;
     } else if (state_ == PetState::Idle && elapsedMs_ >= nextIdleActionMs_) {
         // 待机时偶尔自己做个小动作，并通知上层（可以顺带说句话）
-        const uint32_t pick = nextRandom() % 4u;
+        const uint32_t pick = nextRandom() % 3u;
         startReaction(pick == 0   ? Reaction::Jump
                       : pick == 1 ? Reaction::Wiggle
-                      : pick == 2 ? Reaction::Spin
                                   : Reaction::Hearts);
         emit(EventType::IdleAction, {0.0f, 0.0f}, {0.0f, 0.0f});
     }
@@ -147,15 +136,15 @@ void DesktopPet::endDrag(Vec2 local, Vec2 screen) {
 
 void DesktopPet::tap(Vec2 local, Vec2 screen) {
     if (state_ == PetState::Exiting) return;
-    startReaction(static_cast<Reaction>(nextRandom() % 4u));
+    startReaction(static_cast<Reaction>(nextRandom() % 3u));
     computeFrame();
     emit(EventType::Tap, local, screen);
 }
 
 void DesktopPet::doubleTap(Vec2 local, Vec2 screen) {
     if (state_ == PetState::Exiting) return;
-    // 双击固定给更热烈的反馈：转圈或冒爱心
-    startReaction((nextRandom() & 1u) ? Reaction::Spin : Reaction::Hearts);
+    // 双击固定给更热烈的反馈：冒爱心
+    startReaction(Reaction::Hearts);
     computeFrame();
     emit(EventType::DoubleTap, local, screen);
 }
@@ -241,14 +230,6 @@ void DesktopPet::computeFeedback(float t, PetFrame& out) {
                 1.0f + 0.045f * std::sin(t * 4.0f * kPi) * decay;
             break;
         }
-        case Reaction::Spin: {
-            // 原地转一整圈：缓入缓出，带一点起跳与压扁
-            const float ease = easeInOutCubic(t);
-            out.spinDeg = 360.0f * ease;
-            out.jumpOffset = 22.0f * std::sin(kPi * t);
-            out.squash = 1.0f + 0.07f * std::sin(kPi * t);
-            break;
-        }
         case Reaction::Hearts: {
             // 害羞地晃两下，头顶飘爱心
             const float decay = std::pow(1.0f - t, 1.2f);
@@ -261,7 +242,7 @@ void DesktopPet::computeFeedback(float t, PetFrame& out) {
 }
 
 void DesktopPet::computeExiting(float t, PetFrame& out) {
-    // 前 42%：左右挥手告别 + 小跳；后 58%：转半圈缩小消失
+    // 前 42%：左右挥手告别 + 小跳；后 58%：轻轻缩小消失（不再转圈）
     constexpr float kWaveEnd = 0.42f;
     if (t < kWaveEnd) {
         const float u = t / kWaveEnd;
@@ -271,7 +252,6 @@ void DesktopPet::computeExiting(float t, PetFrame& out) {
         const float u = clampf((t - kWaveEnd) / (1.0f - kWaveEnd), 0.0f, 1.0f);
         const float ease = smoothStep(u);
         out.scale = 1.0f - 0.93f * ease;
-        out.spinDeg = 180.0f * ease;
         out.jumpOffset = 10.0f * (1.0f - ease);
     }
     out.hearts = t;  // 全程飘着爱心说再见
@@ -346,16 +326,11 @@ void DesktopPet::computeFrame() {
         approach(visual_.scale, target.scale, 0.50f);
         approach(visual_.hearts, target.hearts, 0.65f);
 
-        // 角度按最短路径逼近，转圈结束时不会反向倒着转回来
+        // 倾倒角度按最短路径逼近，动作切换时不会甩头
         float tiltDelta = target.tiltDeg - visual_.tiltDeg;
         if (tiltDelta > 180.0f) tiltDelta -= 360.0f;
         if (tiltDelta < -180.0f) tiltDelta += 360.0f;
         visual_.tiltDeg += tiltDelta * 0.45f;
-
-        float spinDelta = target.spinDeg - visual_.spinDeg;
-        while (spinDelta > 180.0f) spinDelta -= 360.0f;
-        while (spinDelta < -180.0f) spinDelta += 360.0f;
-        visual_.spinDeg += spinDelta * 0.50f;
 
         if (target.hearts <= 0.0f && visual_.hearts < 0.02f) visual_.hearts = 0.0f;
     }

@@ -9,7 +9,7 @@
   <img alt="license" src="https://img.shields.io/badge/license-MIT-f2a65a?style=flat-square" />
 </p>
 
-一只住在 Windows 桌面上的蓝发女仆小可爱：**透明无边框、始终置顶、可拖到任意位置**，会呼吸眨眼、视线跟着鼠标走、被戳了会跳/摇头/转圈/冒爱心并冒出气泡台词，还是你的**生活小助手**（喝水/久坐提醒、专注计时、时段问候），系统托盘有菜单，右键会挥手告别并缩小消失——全程不弹一个对话框。
+一只住在 Windows 桌面上的蓝发女仆小可爱：**透明无边框、始终置顶、可拖到任意位置**，会呼吸眨眼、视线跟着鼠标走、被戳了会跳/摇头/冒爱心并冒出气泡台词，还是你的**生活小助手**（喝水/久坐提醒、专注计时、时段问候），系统托盘有菜单，右键会挥手告别并缩小消失——全程不弹一个对话框。
 
 ![preview](docs/preview.gif)
 
@@ -20,9 +20,9 @@
 - **原生 Win32，零第三方依赖**：只用 Windows SDK 自带的 `user32` / `gdi32` / `gdiplus` / `shell32`，单个 exe 约 380 KB，内存占用极低
 - **真·透明窗口**：`WS_EX_LAYERED` + `UpdateLayeredWindow(AC_SRC_ALPHA)` + 预乘 Alpha 的 32 位 DIB 画布，边缘平滑不发黑
 - **始终置顶、不抢焦点**：`WS_EX_TOPMOST` + `WS_EX_TOOLWINDOW` + `WS_EX_NOACTIVATE`，不出现在任务栏，点击宠物不会打断你正在用的软件
-- **顺滑的动作**：约 30 FPS 定时器 + 动作参数指数缓动过渡 + 缓动曲线（预蹲蓄力→腾空→落地回弹、缓入缓出转圈、带衰减的摇摆），打断动作也不会跳变；待机 2.6 秒一轮呼吸、约 3.7 秒眨眼并带轻微点头、每 8~15 秒自己卖个萌
-- **4 种点击互动**：单击随机播放「跳一下 / 摇头晃脑 / 原地转圈 / 头顶冒爱心」，双击固定给转圈或冒爱心的热烈反馈
-- **无弹窗的告别**：右键直接播放「挥手 + 小跳 → 转半圈缩小消失 → 飘着爱心说再见」，约 0.9 秒后自动退出
+- **顺滑的动作**：约 30 FPS 定时器 + 动作参数指数缓动过渡 + 缓动曲线（预蹲蓄力→腾空→落地回弹、带衰减的摇摆、柔和的缩放淡出），打断动作也不会跳变；待机 2.6 秒一轮呼吸、约 3.7 秒眨眼并带轻微点头、每 8~15 秒自己卖个萌
+- **3 种点击互动**：单击随机播放「跳一下 / 摇头晃脑 / 头顶冒爱心」，双击固定给冒爱心的热烈反馈
+- **无弹窗的告别**：右键直接播放「挥手 + 小跳 → 轻轻缩小消失 → 飘着爱心说再见」，约 0.9 秒后自动退出
 - **气泡台词**：被戳、被拖动、待机卖萌、托盘点「说句话」时头顶都会冒出白色圆角气泡，台词表集中在 `include/PetPhrases.h`
 - **Live2D 风格动态立绘**：呼吸、眨眼点头、身体随拖动倾斜、视线与身体微微转向鼠标位置，单张立绘就有「活的」感觉；不引入闭源 Live2D SDK，`IPetRenderer` 接口保留给将来替换真正的 Live2D 引擎
 - **系统托盘菜单**：托盘图标左键点一下「说句话」，右键弹出菜单——暂停/继续动画、说句话、生活小助手（子菜单）、回到右下角、挥手告别并退出
@@ -53,8 +53,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Uninstal
 | 操作 | 效果 |
 |---|---|
 | 左键按住拖动 | 移到屏幕任意位置（自动限制在虚拟桌面内），拖动时身体随速度微微倾斜 |
-| 单击 | 随机：跳一下 / 摇头晃脑 / 原地转圈 / 冒爱心 |
-| 双击 | 转圈或冒爱心 |
+| 单击 | 随机：跳一下 / 摇头晃脑 / 冒爱心 |
+| 双击 | 冒爱心 |
 | 待机 | 呼吸、眨眼，每 7~13 秒自己卖个萌 |
 | 右键 | 说出拜拜台词 → 挥手告别 → 缩小消失，自动退出（没有任何弹窗） |
 | 移动鼠标 | 宠物的视线与身体会微微转向光标方向（Live2D 风格跟随） |
@@ -72,7 +72,7 @@ DesktopPet/
 ├── main.cpp                 程序入口：启动 GDI+ → 选渲染器 → 注册事件回调 → 开窗口
 ├── DesktopPet (核心)        平台无关状态机：Idle / Dragging / Feedback / Exiting
 │   ├── PetTypes.h           状态、事件、帧参数 PetFrame
-│   └── DesktopPet.cpp       动作编排（跳/摇头/转圈/爱心/告别/待机卖萌）
+│   └── DesktopPet.cpp       动作编排（跳/摇头/爱心/告别/待机卖萌）
 ├── IPetRenderer (渲染接口)
 │   ├── ImagePetRenderer     读你的 PNG：抠白底、裁剪、缩放、热重载、Alpha 命中、Live2D 风格变换
 │   ├── VectorPetRenderer    内置矢量小团子（没放图片时的兜底）
@@ -136,7 +136,7 @@ DesktopPet/
 
 | 方式 | 文件 | 效果 |
 |---|---|---|
-| **单图模式（推荐）** | `assets/pet.png`（也支持 `.jpg` / `.jpeg` / `.bmp` / `.gif`） | 一张立绘，叠加呼吸、跳跃、倾斜、转圈等程序动画 |
+| **单图模式（推荐）** | `assets/pet.png`（也支持 `.jpg` / `.jpeg` / `.bmp` / `.gif`） | 一张立绘，叠加呼吸、跳跃、倾斜、缩小淡出等程序动画 |
 | **帧序列模式** | `assets/idle_00.png`、`idle_01.png`、… | 按 `frame.idleFrame`（0~23 循环）映射到序列帧逐帧播放，同时保留跳跃与倾斜 |
 
 `ImagePetRenderer` 已处理好的细节：
@@ -220,7 +220,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version
 | [ayangweb/BongoCat](https://github.com/ayangweb/BongoCat)（⭐25k+） | Tauri / Rust / Live2D | 桌宠的互动设计：让宠物对鼠标、键盘操作做出活泼反馈，强化「陪伴感」 |
 | [MURAD135/TinyPaws](https://github.com/MURAD135/TinyPaws) | C++20 / Win32 / GDI+ | 最接近本项目的形态：透明 Win32 小窗、点击/拖动/甩动反馈；本项目取其「单实例轻量原生」的定位 |
 | [pixelomer/Shijima-Qt](https://github.com/pixelomer/Shijima-Qt) | C++ / Qt6 | Shimeji 桌宠引擎：用逐帧序列驱动动作状态机；本项目的 `PetFrame::idleFrame` 即为此预留 |
-| [Kritzkingvoid/Desktop_Gremlin](https://github.com/Kritzkingvoid/Desktop_Gremlin) | C# / WPF | 强调「有性格的互动反馈」而不是只会站着，启发了 4 种随机点击动作的设计 |
+| [Kritzkingvoid/Desktop_Gremlin](https://github.com/Kritzkingvoid/Desktop_Gremlin) | C# / WPF | 强调「有性格的互动反馈」而不是只会站着，启发了随机点击动作的设计 |
 
 本项目为独立实现，未复制上述项目的源码或美术资源；仅借鉴了产品思路。
 
@@ -248,7 +248,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version
 
 - 窗口层每约 33ms 读取一次鼠标位置，经 `DesktopPet::setLook()` 平滑成 `PetFrame::lookX/lookY`（-1..1）
 - 渲染器据此让立绘轻微平移（±5px）、倾斜（±4°），眨眼时叠一点下压「点头」
-- 配合原有的呼吸起伏、拖动倾斜、转圈、爱心与气泡，单张静态立绘也会显得很灵动
+- 配合原有的呼吸起伏、拖动倾斜、爱心与气泡，单张静态立绘也会显得很灵动
 
 如果以后想接入真正的 Live2D 模型（`.moc3` + 网格变形 + 物理），只需写一个实现 `IPetRenderer` 的 `Live2DRenderer`（在 `drawFrame` 里用 Cubism SDK 渲染透明帧），再在 `main.cpp` 把渲染器换掉即可，状态机、托盘、气泡与窗口层都不用动。
 
@@ -266,7 +266,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version
 
 - 透明矩形区域虽不响应宠物拖动（按 Alpha 判定），但窗口仍会接收鼠标消息，不能自动穿透到底层桌面图标；若要穿透，可在鼠标离开身体时临时加上 `WS_EX_TRANSPARENT`
 - 初始位置按主显示器 `SM_CXSCREEN` / `SM_CYSCREEN` 计算，暂未做多显示器与高 DPI 缩放适配（画布固定 340×320 像素：下方约 165px 是宠物，顶部约 100px 留给气泡台词）
-- 双击会先收到一次单击，因此双击前会先触发一次 `Tap` 再触发 `DoubleTap`；视觉上会先随机动作再切到转圈/爱心
+- 双击会先收到一次单击，因此双击前会先触发一次 `Tap` 再触发 `DoubleTap`；视觉上会先随机动作再切到冒爱心
 - 背景抠除按「四角同色」判断，复杂的透明渐变背景或照片类图片建议自己先抠好透明 PNG
 - Live2D 风格效果是对单张图的整体变换（平移/倾斜/缩放/点头），不是 Live2D 的网格变形与物理摇摆；需要真 Live2D 请按上文说明通过 `IPetRenderer` 接入 Cubism SDK
 - 托盘图标可能被 Windows 收进右下角的「显示隐藏的图标」折叠区，拖出来即可常驻显示
