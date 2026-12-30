@@ -1,0 +1,25 @@
+# 构建产物
+build/
+dist/
+*.obj
+*.pdb
+*.res
+*.ilk
+*.exp
+*.lib
+
+# 可执行文件通过 GitHub Releases 发布，不直接入库
+DesktopPet.exe
+
+# IDE / 编辑器
+.vs/
+.vscode/
+*.user
+*.aps
+
+# Python 缓存（docs 生成脚本用）
+__pycache__/
+*.pyc
+
+# 编辑器预览缓存
+*.miora

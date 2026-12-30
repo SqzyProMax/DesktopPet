@@ -1,0 +1,72 @@
+#pragma once
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+// 注意：不要用 WIN32_LEAN_AND_MEAN，gdiplus.h 需要完整的 COM/OLE 头文件
+#include <windows.h>
+#include <gdiplus.h>
+
+#include <memory>
+#include <string>
+
+#include "DesktopPet.h"
+
+namespace pet {
+
+// GDI+ 生命周期守卫：必须在任何 Gdiplus::Bitmap / Graphics 之前构造、
+// 并在它们全部析构之后再析构。WinMain 里把它放在第一行即可。
+class GdiplusLifetime {
+public:
+    GdiplusLifetime();
+    ~GdiplusLifetime();
+    GdiplusLifetime(const GdiplusLifetime&) = delete;
+    GdiplusLifetime& operator=(const GdiplusLifetime&) = delete;
+
+private:
+    ULONG_PTR token_ = 0;
+};
+
+// Win32 分层窗口：透明背景、无边框、始终置顶，用 UpdateLayeredWindow 做逐像素 Alpha 合成
+class Win32LayeredWindow {
+public:
+    Win32LayeredWindow(HINSTANCE hInst, DesktopPet& pet);
+    ~Win32LayeredWindow();
+
+    Win32LayeredWindow(const Win32LayeredWindow&) = delete;
+    Win32LayeredWindow& operator=(const Win32LayeredWindow&) = delete;
+
+    bool create(int x, int y);
+    int run();
+    const std::wstring& lastError() const { return lastError_; }
+
+private:
+    static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    LRESULT handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    bool createSurface();
+    void render();
+    void cleanup();
+
+    HINSTANCE hInst_ = nullptr;
+    HWND hwnd_ = nullptr;
+    DesktopPet& pet_;
+
+    HDC hdcScreen_ = nullptr;
+    HDC hdcMem_ = nullptr;
+    HBITMAP hbm_ = nullptr;
+    HBITMAP oldBmp_ = nullptr;
+    void* bits_ = nullptr;
+    std::unique_ptr<Gdiplus::Bitmap> bitmap_;
+    std::unique_ptr<Gdiplus::Graphics> graphics_;
+    std::wstring lastError_;
+
+    POINT pos_{0, 0};
+    bool dragging_ = false;
+    POINT downScreen_{0, 0};
+    POINT downWindow_{0, 0};
+
+    static constexpr UINT kTimerId = 1;
+    static constexpr int kDragThreshold = 5;
+};
+
+}  // namespace pet

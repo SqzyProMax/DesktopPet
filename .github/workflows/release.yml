@@ -1,0 +1,40 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (CMake)
+        run: cmake -B build -A x64
+
+      - name: Build (Release)
+        run: cmake --build build --config Release
+
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $stage = "build/pkg/DesktopPet-$ver-win-x64"
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item "build/Release/DesktopPet.exe" $stage
+          Copy-Item "build/Release/assets" $stage -Recurse
+          Copy-Item README.md, LICENSE $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "DesktopPet-$ver-win-x64.zip"
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          gh release create "${{ github.ref_name }}" "DesktopPet-$ver-win-x64.zip" --title "${{ github.ref_name }}" --generate-notes

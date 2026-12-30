@@ -1,0 +1,396 @@
+#include "Win32LayeredWindow.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+namespace pet {
+namespace {
+
+const wchar_t* kClassName = L"DesktopPetLayeredWindowClass";
+
+std::wstring logPath() {
+    wchar_t modulePath[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
+    std::wstring p(modulePath);
+    const size_t slash = p.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) p.resize(slash + 1);
+    return p + L"DesktopPet_error.log";
+}
+
+void writeDiag(const std::string& line) {
+    OutputDebugStringA(("[DesktopPet] " + line + "\n").c_str());
+    const std::wstring path = logPath();
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f != INVALID_HANDLE_VALUE) {
+        DWORD written = 0;
+        WriteFile(f, line.c_str(), static_cast<DWORD>(line.size()), &written, nullptr);
+        CloseHandle(f);
+    }
+}
+
+std::string diagWin32(const char* stage) {
+    return std::string(stage) + " | GetLastError=" + std::to_string(GetLastError());
+}
+
+std::string diagGdiPlus(const char* stage, Gdiplus::Status st) {
+    return std::string(stage) + " | GdiplusStatus=" + std::to_string(static_cast<int>(st));
+}
+
+inline int xOf(LPARAM lp) { return static_cast<short>(LOWORD(lp)); }
+inline int yOf(LPARAM lp) { return static_cast<short>(HIWORD(lp)); }
+
+int clampInt(int v, int lo, int hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+}  // namespace
+
+Win32LayeredWindow::Win32LayeredWindow(HINSTANCE hInst, DesktopPet& pet)
+    : hInst_(hInst), pet_(pet) {}
+
+Win32LayeredWindow::~Win32LayeredWindow() {
+    cleanup();
+}
+
+void Win32LayeredWindow::cleanup() {
+    graphics_.reset();
+    bitmap_.reset();
+    if (hdcMem_ && oldBmp_) {
+        SelectObject(hdcMem_, oldBmp_);
+        oldBmp_ = nullptr;
+    }
+    if (hbm_) {
+        DeleteObject(hbm_);
+        hbm_ = nullptr;
+    }
+    if (hdcMem_) {
+        DeleteDC(hdcMem_);
+        hdcMem_ = nullptr;
+    }
+    if (hdcScreen_) {
+        ReleaseDC(nullptr, hdcScreen_);
+        hdcScreen_ = nullptr;
+    }
+    bits_ = nullptr;
+}
+
+GdiplusLifetime::GdiplusLifetime() {
+    Gdiplus::GdiplusStartupInput startupInput;
+    const Gdiplus::Status status =
+        Gdiplus::GdiplusStartup(&token_, &startupInput, nullptr);
+    if (status != Gdiplus::Ok) {
+        token_ = 0;
+        OutputDebugStringA(("[DesktopPet] GdiplusStartup failed\n"));
+    }
+}
+
+GdiplusLifetime::~GdiplusLifetime() {
+    if (token_ != 0) {
+        Gdiplus::GdiplusShutdown(token_);
+        token_ = 0;
+    }
+}
+
+bool Win32LayeredWindow::create(int x, int y) {
+    // 应用图标（resources/DesktopPet.rc 中 id=101）；没编资源时返回空，不影响运行
+    HICON appIcon = static_cast<HICON>(LoadImageW(
+        hInst_, MAKEINTRESOURCEW(101), IMAGE_ICON, 0, 0,
+        LR_DEFAULTSIZE | LR_SHARED));
+
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = &Win32LayeredWindow::wndProc;
+    wc.hInstance = hInst_;
+    wc.lpszClassName = kClassName;
+    wc.style = CS_DBLCLKS;
+    wc.hIcon = appIcon;
+    wc.hIconSm = appIcon;
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+
+    if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        const std::string d = diagWin32("RegisterClassExW");
+        writeDiag(d);
+        lastError_ = L"注册窗口类失败";
+        cleanup();
+        return false;
+    }
+
+    // WS_EX_LAYERED 提供逐像素透明；WS_EX_TOOLWINDOW 隐藏任务栏按钮；
+    // WS_EX_NOACTIVATE 让点击宠物不抢走当前程序的键盘焦点。
+    // 少数远程桌面/受限会话会拒绝其中某个附加样式，因此按优先级逐档降级重试。
+    struct StyleAttempt {
+        DWORD exStyle;
+        const char* name;
+    };
+    const StyleAttempt attempts[] = {
+        {WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, "full"},
+        {WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, "no-noactivate"},
+        {WS_EX_LAYERED | WS_EX_TOPMOST, "no-toolwindow"},
+        {WS_EX_LAYERED, "layered-only"}
+    };
+
+    std::string errors;
+    for (const StyleAttempt& attempt : attempts) {
+        hwnd_ = CreateWindowExW(
+            attempt.exStyle,
+            kClassName,
+            L"DesktopPet",
+            WS_POPUP,
+            x, y,
+            DesktopPet::kWidth, DesktopPet::kHeight,
+            nullptr, nullptr,
+            hInst_,
+            this);
+        if (hwnd_) break;
+        const DWORD err = GetLastError();
+        errors += std::string(attempt.name) + "=" + std::to_string(err) + "; ";
+        writeDiag(std::string("CreateWindowExW[") + attempt.name +
+                  "] | GetLastError=" + std::to_string(err));
+    }
+
+    if (!hwnd_) {
+        lastError_ = L"CreateWindowExW 失败（" +
+                     std::wstring(errors.begin(), errors.end()) + L"）";
+        cleanup();
+        return false;
+    }
+    DeleteFileW(logPath().c_str());  // 成功则清掉旧诊断日志
+    pos_ = {x, y};
+
+    if (!createSurface()) {
+        cleanup();
+        return false;
+    }
+
+    render();  // 先画好第一帧再显示，避免一闪而过的白色方块
+    SetTimer(hwnd_, kTimerId, DesktopPet::kTickMs, nullptr);
+    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    return true;
+}
+
+bool Win32LayeredWindow::createSurface() {
+    hdcScreen_ = GetDC(nullptr);
+    if (!hdcScreen_) {
+        const std::string d = diagWin32("GetDC");
+        writeDiag(d);
+        lastError_ = L"获取屏幕 DC 失败";
+        return false;
+    }
+
+    // 自上而下的 32 位 DIB，像素格式与 GDI+ 的 32bppPARGB 一致
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = DesktopPet::kWidth;
+    bmi.bmiHeader.biHeight = -DesktopPet::kHeight;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    hbm_ = CreateDIBSection(hdcScreen_, &bmi, DIB_RGB_COLORS, &bits_, nullptr, 0);
+    if (!hbm_) {
+        const std::string d = diagWin32("CreateDIBSection");
+        writeDiag(d);
+        lastError_ = L"创建离屏位图失败";
+        return false;
+    }
+
+    hdcMem_ = CreateCompatibleDC(hdcScreen_);
+    if (!hdcMem_) {
+        const std::string d = diagWin32("CreateCompatibleDC");
+        writeDiag(d);
+        lastError_ = L"创建内存 DC 失败";
+        return false;
+    }
+    oldBmp_ = static_cast<HBITMAP>(SelectObject(hdcMem_, hbm_));
+
+    bitmap_.reset(new Gdiplus::Bitmap(
+        DesktopPet::kWidth,
+        DesktopPet::kHeight,
+        DesktopPet::kWidth * 4,
+        PixelFormat32bppPARGB,
+        static_cast<BYTE*>(bits_)));
+    if (bitmap_->GetLastStatus() != Gdiplus::Ok) {
+        const std::string d =
+            diagGdiPlus("Gdiplus::Bitmap(PARGB)", bitmap_->GetLastStatus());
+        writeDiag(d);
+        lastError_ = L"GDI+ 位图包装失败";
+        return false;
+    }
+    graphics_.reset(Gdiplus::Graphics::FromImage(bitmap_.get()));
+    if (!graphics_) {
+        const std::string d = "Graphics::FromImage returned null";
+        writeDiag(d);
+        lastError_ = L"GDI+ Graphics 创建失败";
+        return false;
+    }
+
+    graphics_->SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    graphics_->SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+    return true;
+}
+
+void Win32LayeredWindow::render() {
+    if (!hwnd_ || !graphics_ || !hdcMem_) return;
+
+    graphics_->Clear(Gdiplus::Color(0, 0, 0, 0));
+    if (const IPetRenderer* renderer = pet_.renderer()) {
+        renderer->drawFrame(*graphics_, pet_.frame());
+    }
+
+    // AC_SRC_ALPHA 要求源位图是预乘 Alpha（32bppPARGB），才能有平滑的半透明边缘
+    BLENDFUNCTION blend{};
+    blend.BlendOp = AC_SRC_OVER;
+    blend.SourceConstantAlpha = 255;
+    blend.AlphaFormat = AC_SRC_ALPHA;
+
+    SIZE size{DesktopPet::kWidth, DesktopPet::kHeight};
+    POINT src{0, 0};
+    UpdateLayeredWindow(hwnd_, hdcScreen_, &pos_, &size,
+                        hdcMem_, &src, 0, &blend, ULW_ALPHA);
+}
+
+LRESULT CALLBACK Win32LayeredWindow::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    Win32LayeredWindow* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+        self = static_cast<Win32LayeredWindow*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    } else {
+        self = reinterpret_cast<Win32LayeredWindow*>(
+            GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    if (self) return self->handleMessage(hwnd, msg, wp, lp);
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+// 注意：创建期消息（WM_NCCREATE/WM_CREATE 等）到达时成员 hwnd_ 仍为 nullptr，
+// 必须一律使用系统传入的 hwnd 参数，否则 DefWindowProcW 会返回 1400 导致建窗失败。
+LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+        case WM_TIMER: {
+            if (wp == kTimerId) {
+                pet_.tick();
+                render();
+                if (pet_.exitFinished()) {
+                    // 告别动画播完，安静地关闭窗口（不弹任何确认框）
+                    DestroyWindow(hwnd);
+                }
+            }
+            return 0;
+        }
+
+        case WM_LBUTTONDOWN: {
+            if (pet_.state() == PetState::Exiting) return 0;
+            const float lx = static_cast<float>(xOf(lp));
+            const float ly = static_cast<float>(yOf(lp));
+            if (!pet_.hitTest(lx, ly)) return 0;
+
+            dragging_ = true;
+            downScreen_ = {xOf(lp) + pos_.x, yOf(lp) + pos_.y};
+            downWindow_ = pos_;
+            SetCapture(hwnd);
+            pet_.beginDrag(
+                {lx, ly},
+                {static_cast<float>(downScreen_.x), static_cast<float>(downScreen_.y)});
+            render();
+            return 0;
+        }
+
+        case WM_MOUSEMOVE: {
+            if (!dragging_) return 0;
+            const int curX = xOf(lp) + pos_.x;
+            const int curY = yOf(lp) + pos_.y;
+            // 限制在虚拟桌面范围内，避免把宠物拖丢到屏幕外找不回来
+            const int virtX = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            const int virtY = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            const int maxX = virtX + GetSystemMetrics(SM_CXVIRTUALSCREEN) - DesktopPet::kWidth;
+            const int maxY = virtY + GetSystemMetrics(SM_CYVIRTUALSCREEN) - DesktopPet::kHeight;
+            const int newX = clampInt(downWindow_.x + (curX - downScreen_.x), virtX, maxX);
+            const int newY = clampInt(downWindow_.y + (curY - downScreen_.y), virtY, maxY);
+            const float dx = static_cast<float>(newX - pos_.x);
+            pos_ = {newX, newY};
+            pet_.updateDrag(dx);
+            render();
+            return 0;
+        }
+
+        case WM_LBUTTONUP: {
+            if (!dragging_) return 0;
+            dragging_ = false;
+            ReleaseCapture();
+
+            const float lx = static_cast<float>(xOf(lp));
+            const float ly = static_cast<float>(yOf(lp));
+            const int curX = xOf(lp) + pos_.x;
+            const int curY = yOf(lp) + pos_.y;
+            const Vec2 local{lx, ly};
+            const Vec2 screen{static_cast<float>(curX), static_cast<float>(curY)};
+
+            pet_.endDrag(local, screen);
+            const bool moved = std::abs(curX - downScreen_.x) > kDragThreshold ||
+                               std::abs(curY - downScreen_.y) > kDragThreshold;
+            if (!moved) {
+                pet_.tap(local, screen);  // 没拖动就判定为单击，触发跳跃反馈
+            }
+            render();
+            return 0;
+        }
+
+        case WM_LBUTTONDBLCLK: {
+            // 双击到来时上一次WM_LBUTTONDOWN的捕获还在，先干净地结束拖动
+            if (dragging_) {
+                dragging_ = false;
+                ReleaseCapture();
+            }
+            const Vec2 local{static_cast<float>(xOf(lp)), static_cast<float>(yOf(lp))};
+            const Vec2 screen{static_cast<float>(xOf(lp) + pos_.x),
+                              static_cast<float>(yOf(lp) + pos_.y)};
+            pet_.doubleTap(local, screen);
+            render();
+            return 0;
+        }
+
+        case WM_RBUTTONUP: {
+            const Vec2 local{static_cast<float>(xOf(lp)), static_cast<float>(yOf(lp))};
+            const Vec2 screen{static_cast<float>(xOf(lp) + pos_.x),
+                              static_cast<float>(yOf(lp) + pos_.y)};
+            pet_.rightTap(local, screen);
+            return 0;
+        }
+
+        case WM_CAPTURECHANGED:
+            // 例如 Alt+Tab 抢走鼠标捕获时，把拖动状态复位
+            if (dragging_) {
+                dragging_ = false;
+                pet_.endDrag({0.0f, 0.0f},
+                             {static_cast<float>(pos_.x), static_cast<float>(pos_.y)});
+                render();
+            }
+            return 0;
+
+        case WM_ERASEBKGND:
+            return TRUE;
+
+        case WM_DESTROY:
+            KillTimer(hwnd, kTimerId);
+            PostQuitMessage(0);
+            return 0;
+
+        default:
+            return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+}
+
+int Win32LayeredWindow::run() {
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    return static_cast<int>(msg.wParam);
+}
+
+}  // namespace pet
