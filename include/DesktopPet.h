@@ -26,6 +26,9 @@ public:
 
     void tick();  // 由定时器每 kTickMs 调用一次
 
+    // 暂停动画时只推进气泡计时并重绘，保证提示气泡能正常淡出
+    void tickAmbient();
+
     void beginDrag(Vec2 local, Vec2 screen);
     void updateDrag(float deltaX);
     void endDrag(Vec2 local, Vec2 screen);

@@ -241,21 +241,22 @@ void Win32LayeredWindow::greetOnStart() {
 }
 
 void Win32LayeredWindow::updateAssistant(uint64_t nowMs) {
+    // 暂停动画时只冒气泡，不切动作，避免把宠物卡在半个动作上
     if (waterReminderOn_ && nextWaterMs_ != 0 && nowMs >= nextWaterMs_) {
         nextWaterMs_ = nowMs + kWaterIntervalMs;
-        pet_.playCheer();
+        if (!paused_) pet_.playCheer();
         pet_.say(pickWaterPhrase(assistantSeed_++), 3400);
         render();
     }
     if (sitReminderOn_ && nextSitMs_ != 0 && nowMs >= nextSitMs_) {
         nextSitMs_ = nowMs + kSitIntervalMs;
-        pet_.playCheer();
+        if (!paused_) pet_.playCheer();
         pet_.say(pickSitPhrase(assistantSeed_++), 3600);
         render();
     }
     if (focusEndMs_ != 0 && nowMs >= focusEndMs_) {
         focusEndMs_ = 0;
-        pet_.playCheer();
+        if (!paused_) pet_.playCheer();
         pet_.say(L"专注结束啦，休息一下吧～", 3800);
         render();
     }
@@ -306,7 +307,7 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
         case kMenuPause:
             paused_ = !paused_;
             if (paused_) {
-                pet_.say(L"那我先打个盹…", 2200);
+                pet_.say(L"那我先打个盹，戳我就醒～", 2400);
             } else {
                 pet_.say(L"休息好啦～", 1600);
             }
@@ -314,8 +315,10 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
             break;
 
         case kMenuSay:
-            pet_.say(pickPetPhrase(phraseSeed_++), 2800);
-            render();
+            if (pet_.state() != PetState::Exiting) {
+                pet_.say(pickPetPhrase(phraseSeed_++), 2800);
+                render();
+            }
             break;
 
         case kMenuHome:
@@ -474,7 +477,15 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         case WM_TIMER: {
             if (wp == kTimerId) {
                 updateAssistant(GetTickCount64());  // 生活小助手（暂停动画时也会提醒）
-                if (paused_) return 0;  // 托盘菜单选择「暂停动画」时画面定格
+                if (paused_) {
+                    if (pet_.state() != PetState::Exiting) {
+                        // 暂停时定格动作，但仍让气泡计时/淡出，不留下卡死的对话框
+                        pet_.tickAmbient();
+                        render();
+                        return 0;
+                    }
+                    paused_ = false;  // 告别动画必须完整播完
+                }
                 updateLookAtCursor();   // 让宠物视线/身体微微朝向鼠标
                 pet_.tick();
                 render();
@@ -492,8 +503,10 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                 showTrayMenu();
             } else if (ev == WM_LBUTTONUP) {
                 // 左键点托盘图标：随机说句话
-                pet_.say(pickPetPhrase(phraseSeed_++), 2800);
-                render();
+                if (pet_.state() != PetState::Exiting) {
+                    pet_.say(pickPetPhrase(phraseSeed_++), 2800);
+                    render();
+                }
             }
             return 0;
         }
@@ -505,6 +518,7 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_LBUTTONDOWN: {
             if (pet_.state() == PetState::Exiting) return 0;
+            if (paused_) paused_ = false;  // 暂停时戳一下宠物就醒来
             const float lx = static_cast<float>(xOf(lp));
             const float ly = static_cast<float>(yOf(lp));
             if (!pet_.hitTest(lx, ly)) return 0;
@@ -561,6 +575,8 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         }
 
         case WM_LBUTTONDBLCLK: {
+            if (pet_.state() == PetState::Exiting) return 0;
+            if (paused_) paused_ = false;  // 暂停时双击也会唤醒
             // 双击到来时上一次WM_LBUTTONDOWN的捕获还在，先干净地结束拖动
             if (dragging_) {
                 dragging_ = false;
@@ -575,6 +591,8 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         }
 
         case WM_RBUTTONUP: {
+            if (pet_.state() == PetState::Exiting) return 0;  // 告别中不重复触发
+            if (paused_) paused_ = false;  // 右键告别需要动画正常运行
             const Vec2 local{static_cast<float>(xOf(lp)), static_cast<float>(yOf(lp))};
             const Vec2 screen{static_cast<float>(xOf(lp) + pos_.x),
                               static_cast<float>(yOf(lp) + pos_.y)};

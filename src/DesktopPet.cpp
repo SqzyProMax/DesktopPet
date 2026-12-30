@@ -111,6 +111,17 @@ void DesktopPet::tick() {
     computeFrame();
 }
 
+void DesktopPet::tickAmbient() {
+    if (bubbleActive_) {
+        bubbleMs_ += kTickMs;
+        if (bubbleMs_ >= bubbleDurationMs_) {
+            bubbleActive_ = false;
+            bubbleMs_ = 0;
+        }
+    }
+    computeFrame();
+}
+
 void DesktopPet::beginDrag(Vec2 local, Vec2 screen) {
     if (state_ == PetState::Exiting) return;  // 告别中不再响应拖动
     feedbackMs_ = 0;
@@ -252,7 +263,7 @@ void DesktopPet::computeExiting(float t, PetFrame& out) {
         const float u = clampf((t - kWaveEnd) / (1.0f - kWaveEnd), 0.0f, 1.0f);
         const float ease = smoothStep(u);
         out.scale = 1.0f - 0.93f * ease;
-        out.jumpOffset = 10.0f * (1.0f - ease);
+        // 挥手阶段结束时 jumpOffset 已回到 0，这里不再赋值，避免缩小瞬间又弹一下
     }
     out.hearts = t;  // 全程飘着爱心说再见
 }

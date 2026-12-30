@@ -112,7 +112,7 @@ inline void drawSpeechBubble(Gdiplus::Graphics& g, const PetFrame& frame,
     const float bubbleH = std::max(bound.Height + kPadY * 2.0f, 34.0f);
 
     const float cx = canvasW * 0.5f;
-    const float bottom = canvasH - 224.0f;  // 气泡底边（尾巴根部）
+    const float bottom = canvasH - 246.0f;  // 气泡底边（尾巴根部），避开跳跃最高点
     const float left = cx - bubbleW * 0.5f;
     const float top = bottom - bubbleH;
 

@@ -58,6 +58,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Uninstal
 | 待机 | 呼吸、眨眼，每 7~13 秒自己卖个萌 |
 | 右键 | 说出拜拜台词 → 挥手告别 → 缩小消失，自动退出（没有任何弹窗） |
 | 移动鼠标 | 宠物的视线与身体会微微转向光标方向（Live2D 风格跟随） |
+| 暂停动画后 | 动作定格但气泡照常淡出；戳一下宠物、双击或右键告别都会自动解除暂停 |
 | 托盘图标左键 | 随机说一句台词 |
 | 托盘图标右键 | 菜单：暂停/继续动画 · 说句话 · **生活小助手**（喝水提醒 / 久坐提醒 / 专注 25 分钟） · 回到右下角 · 挥手告别并退出 |
 
@@ -238,7 +239,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version
 - 开关入口：**托盘图标右键 → 生活小助手**
 - 自定义间隔：改 `src/Win32LayeredWindow.cpp` 顶部的 `kWaterIntervalMs` / `kSitIntervalMs` / `kFocusMs`
 - 自定义提醒台词：改 `include/PetPhrases.h` 的 `pickWaterPhrase` / `pickSitPhrase` / `greetingForHour`
-- 即使选择「暂停动画」，生活小助手的计时和提醒依然有效
+- 即使选择「暂停动画」，生活小助手的计时和提醒依然有效（此时只冒气泡、不做动作，气泡也会正常淡出）
 
 ## 💬 气泡台词与 Live2D 动态立绘
 
