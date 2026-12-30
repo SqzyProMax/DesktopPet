@@ -1,6 +1,7 @@
 #include "Win32LayeredWindow.h"
 
 #include "PetPhrases.h"
+#include "QuickPanel.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -67,6 +68,7 @@ Win32LayeredWindow::~Win32LayeredWindow() {
 }
 
 void Win32LayeredWindow::cleanup() {
+    if (panel_) panel_->hide();
     removeTrayIcon();
     graphics_.reset();
     bitmap_.reset();
@@ -182,6 +184,10 @@ bool Win32LayeredWindow::create(int x, int y) {
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     addTrayIcon();
 
+    // 快捷助手面板（点击桌宠弹出；初始隐藏）
+    panel_ = std::make_unique<QuickPanel>();
+    panel_->create(hInst_, this);
+
     // 生活小助手：设置首次提醒时间，并按当前时段打个招呼
     const uint64_t now = GetTickCount64();
     nextWaterMs_ = now + kWaterIntervalMs;
@@ -260,6 +266,20 @@ void Win32LayeredWindow::updateAssistant(uint64_t nowMs) {
         pet_.say(L"专注结束啦，休息一下吧～", 3800);
         render();
     }
+    if (quickReminderMs_ != 0 && nowMs >= quickReminderMs_) {
+        quickReminderMs_ = 0;
+        if (!paused_) pet_.playCheer();
+        pet_.say(L"叮咚～你让我提醒的事情，时间到啦！", 3800);
+        render();
+    }
+}
+
+void Win32LayeredWindow::setQuickReminder(int minutes) {
+    if (minutes <= 0) return;
+    quickReminderMs_ =
+        GetTickCount64() + static_cast<uint64_t>(minutes) * 60ull * 1000ull;
+    pet_.say(L"好哒，" + std::to_wstring(minutes) + L" 分钟后提醒你～", 2400);
+    render();
 }
 
 void Win32LayeredWindow::showTrayMenu() {
@@ -322,6 +342,7 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
             break;
 
         case kMenuHome:
+            if (panel_) panel_->hide();
             moveToHome();
             render();
             break;
@@ -364,6 +385,7 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
         }
 
         case kMenuExit:
+            if (panel_) panel_->hide();
             paused_ = false;
             pet_.say(L"拜拜啦，要记得想我哦～", 1000);
             pet_.requestExit();
@@ -523,6 +545,14 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             const float ly = static_cast<float>(yOf(lp));
             if (!pet_.hitTest(lx, ly)) return 0;
 
+            // 面板开着时点桌宠：先收起，松开鼠标后不再把它弹回来
+            if (panel_ && panel_->visible()) {
+                panel_->hide();
+                panelToggledOff_ = true;
+            } else {
+                panelToggledOff_ = false;
+            }
+
             dragging_ = true;
             downScreen_ = {xOf(lp) + pos_.x, yOf(lp) + pos_.y};
             downWindow_ = pos_;
@@ -568,8 +598,18 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             const bool moved = std::abs(curX - downScreen_.x) > kDragThreshold ||
                                std::abs(curY - downScreen_.y) > kDragThreshold;
             if (!moved) {
-                pet_.tap(local, screen);  // 没拖动就判定为单击，触发跳跃反馈
+                // 没拖动就判定为单击：弹出 / 收起快捷助手面板
+                if (panelToggledOff_) {
+                    panelToggledOff_ = false;
+                } else if (panel_) {
+                    if (panel_->visible()) {
+                        panel_->hide();
+                    } else {
+                        panel_->showNear(pos_.x, pos_.y);
+                    }
+                }
             }
+            panelToggledOff_ = false;
             render();
             return 0;
         }
@@ -582,17 +622,14 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                 dragging_ = false;
                 ReleaseCapture();
             }
-            const Vec2 local{static_cast<float>(xOf(lp)), static_cast<float>(yOf(lp))};
-            const Vec2 screen{static_cast<float>(xOf(lp) + pos_.x),
-                              static_cast<float>(yOf(lp) + pos_.y)};
-            pet_.doubleTap(local, screen);
-            render();
+            if (panel_ && !panel_->visible()) panel_->showNear(pos_.x, pos_.y);
             return 0;
         }
 
         case WM_RBUTTONUP: {
             if (pet_.state() == PetState::Exiting) return 0;  // 告别中不重复触发
             if (paused_) paused_ = false;  // 右键告别需要动画正常运行
+            if (panel_) panel_->hide();
             const Vec2 local{static_cast<float>(xOf(lp)), static_cast<float>(yOf(lp))};
             const Vec2 screen{static_cast<float>(xOf(lp) + pos_.x),
                               static_cast<float>(yOf(lp) + pos_.y)};
@@ -615,6 +652,7 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_DESTROY:
             KillTimer(hwnd, kTimerId);
+            if (panel_) panel_->hide();
             removeTrayIcon();
             PostQuitMessage(0);
             return 0;

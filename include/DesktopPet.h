@@ -78,7 +78,6 @@ private:
     uint32_t feedbackMs_ = 0;
     uint32_t exitMs_ = 0;
     uint32_t reactionDurationMs_ = 650;
-    uint32_t nextIdleActionMs_ = 7000;
     Reaction reaction_ = Reaction::Jump;
     uint32_t rngState_ = 0x9E3779B9u;
     float dragTilt_ = 0.0f;

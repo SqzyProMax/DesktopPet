@@ -63,7 +63,7 @@ def make_gif(raw_path: str):
             "P", palette=Image.ADAPTIVE, colors=72))
     out = os.path.join(ROOT, "docs", "preview.gif")
     frames[0].save(out, save_all=True, append_images=frames[1:],
-                   duration=50, loop=0, optimize=True, disposal=2)
+                   duration=30, loop=0, optimize=True, disposal=2)
     print(f"gif saved: {out} ({count} frames, {os.path.getsize(out) // 1024} KB)")
 
 
@@ -89,7 +89,7 @@ def make_banner():
     d.text((76, 180), "DesktopPet  ·  C++17 / Win32 原生  ·  零第三方依赖",
            font=sub_font, fill=(86, 104, 150))
 
-    pills = ["气泡台词", "托盘菜单", "生活小助手", "Live2D 动态", "3 种互动"]
+    pills = ["快捷面板", "微信直达", "今日任务", "每日一词", "生活小助手"]
     x, y = 76, 244
     for p in pills:
         tw = d.textlength(p, font=pill_font)

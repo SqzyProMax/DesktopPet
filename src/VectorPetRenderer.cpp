@@ -156,7 +156,9 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
     g.Restore(saved);
     g.Restore(canvasSaved);
 
-    // 小爱心与气泡台词画在画布坐标系，不随宠物旋转/缩放
+    // 星光、小爱心与气泡台词画在画布坐标系，不随宠物旋转/缩放
+    drawIdleSparkles(g, frame, static_cast<float>(DesktopPet::kWidth),
+                     static_cast<float>(DesktopPet::kHeight));
     drawHeartsOverlay(g, frame, static_cast<float>(DesktopPet::kWidth),
                       static_cast<float>(DesktopPet::kHeight));
     drawSpeechBubble(g, frame, static_cast<float>(DesktopPet::kWidth),

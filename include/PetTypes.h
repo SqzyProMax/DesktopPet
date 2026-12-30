@@ -19,8 +19,7 @@ enum class EventType {
     DoubleTap,  // 双击
     RightTap,   // 右键单击
     DragStart,  // 开始拖动
-    DragEnd,    // 结束拖动
-    IdleAction  // 待机时自己随机卖了个萌（不来自鼠标）
+    DragEnd     // 结束拖动
 };
 
 struct Vec2 {
@@ -54,6 +53,9 @@ struct PetFrame {
     const wchar_t* bubbleText = nullptr;
     float bubbleAlpha = 0.0f;   // 0..1 气泡整体透明度
     float bubbleScale = 1.0f;   // 弹出时的小缩放（0.86 -> 1）
+
+    // 待机时的星光进度 0..1（渲染层据此在宠物旁边画几点闪烁的小星星）
+    float sparkle = 0.0f;
 };
 
 // 交互事件回调：以后加台词气泡、音效、点击计数都从这里接

@@ -10,6 +10,8 @@ set(PET_SOURCES
     src/Win32LayeredWindow.cpp
     src/VectorPetRenderer.cpp
     src/ImagePetRenderer.cpp
+    src/QuickPanelUi.cpp
+    src/QuickPanel.cpp
 )
 
 # MSVC 下把应用图标资源一起编进 exe（MinGW 见 README 的 windres 说明）
@@ -20,7 +22,7 @@ endif()
 add_executable(DesktopPet WIN32 ${PET_SOURCES})
 
 target_include_directories(DesktopPet PRIVATE include)
-target_link_libraries(DesktopPet PRIVATE gdiplus user32 gdi32 shell32)
+target_link_libraries(DesktopPet PRIVATE gdiplus user32 gdi32 shell32 advapi32)
 
 if(MSVC)
     target_compile_options(DesktopPet PRIVATE /utf-8)

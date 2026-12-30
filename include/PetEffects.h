@@ -59,6 +59,62 @@ inline void drawHeartsOverlay(Gdiplus::Graphics& g, const PetFrame& frame,
     g.SetSmoothingMode(oldMode);
 }
 
+// 待机星光：宠物旁边缓慢明灭的几颗四角小星星（画在画布坐标系）
+inline void drawIdleSparkles(Gdiplus::Graphics& g, const PetFrame& frame,
+                             float canvasW, float canvasH) {
+    if (frame.sparkle <= 0.0f || frame.sparkle >= 1.0f) return;
+
+    constexpr float kPi = 3.14159265358979323846f;
+    const float env = std::sin(kPi * frame.sparkle);  // 整体淡入淡出
+    const float baseX = canvasW * 0.5f;
+    const float baseY = canvasH;
+
+    // 三颗星星的位置（相对画布）与大小、颜色
+    const float pos[3][3] = {
+        {baseX - 76.0f, baseY - 174.0f, 5.4f},
+        {baseX + 80.0f, baseY - 190.0f, 6.4f},
+        {baseX + 58.0f, baseY - 216.0f, 4.2f}
+    };
+    const Gdiplus::Color colors[3] = {
+        Gdiplus::Color(255, 255, 214, 120),
+        Gdiplus::Color(255, 255, 158, 196),
+        Gdiplus::Color(255, 160, 200, 255)
+    };
+
+    const Gdiplus::SmoothingMode oldMode = g.GetSmoothingMode();
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+
+    for (int i = 0; i < 3; ++i) {
+        const float twinkle =
+            0.55f + 0.45f * std::sin(frame.sparkle * 22.0f + static_cast<float>(i) * 2.1f);
+        const float alpha =
+            std::clamp(env * twinkle * 190.0f, 0.0f, 210.0f);
+        if (alpha < 6.0f) continue;
+
+        const float cx = pos[i][0];
+        const float cy = pos[i][1] + std::sin(frame.sparkle * 9.0f + i) * 3.0f;
+        const float s = pos[i][2] * (0.55f + 0.45f * twinkle);
+        const float k = s * 0.22f;  // 星芒腰部宽度
+
+        Gdiplus::PointF star[8] = {
+            {cx, cy - s}, {cx + k, cy - k}, {cx + s, cy}, {cx + k, cy + k},
+            {cx, cy + s}, {cx - k, cy + k}, {cx - s, cy}, {cx - k, cy - k}
+        };
+        const Gdiplus::Color c(colors[i].GetR(), colors[i].GetG(),
+                               colors[i].GetB(), static_cast<BYTE>(alpha));
+        Gdiplus::SolidBrush brush(c);
+        g.FillPolygon(&brush, star, 8);
+
+        // 中心一点白芯，更有光泽
+        const float core = s * 0.22f;
+        const Gdiplus::Color white(255, 255, 255, static_cast<BYTE>(alpha * 0.9f));
+        Gdiplus::SolidBrush coreBrush(white);
+        g.FillEllipse(&coreBrush, cx - core, cy - core, core * 2.0f, core * 2.0f);
+    }
+
+    g.SetSmoothingMode(oldMode);
+}
+
 // 选一个系统里装了的中文字体（GDI+ 字体缺失时中文会变方块）
 inline const wchar_t* pickCjkFontFamily() {
     static const wchar_t* const kCandidates[] = {

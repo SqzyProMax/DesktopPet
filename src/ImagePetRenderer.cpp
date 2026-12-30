@@ -372,6 +372,25 @@ void ImagePetRenderer::drawFrame(Gdiplus::Graphics& g,
     int w = 0, h = 0;
     computeDrawSize(f.bitmap->GetWidth(), f.bitmap->GetHeight(), w, h);
 
+    // 地面柔和投影：让立绘像是稳稳站在桌面上，跳跃 / 退出时同步缩小变淡
+    {
+        const float shadowScale =
+            std::max(0.55f, 1.0f - frame.jumpOffset / 90.0f) * frame.scale;
+        const float sw = static_cast<float>(w) * 0.62f * shadowScale;
+        const float sh = 16.0f * shadowScale;
+        const float scx = DesktopPet::kAnchorX + frame.lookX * 4.0f;
+        const float scy = DesktopPet::kAnchorY - 2.0f;
+        const BYTE outerA =
+            static_cast<BYTE>(std::clamp(30.0f * shadowScale, 0.0f, 60.0f));
+        const BYTE innerA =
+            static_cast<BYTE>(std::clamp(44.0f * shadowScale, 0.0f, 70.0f));
+        Gdiplus::SolidBrush outer(Gdiplus::Color(outerA, 40, 52, 86));
+        g.FillEllipse(&outer, scx - sw * 0.5f - 6.0f, scy - sh * 0.5f - 2.0f,
+                      sw + 12.0f, sh + 4.0f);
+        Gdiplus::SolidBrush inner(Gdiplus::Color(innerA, 40, 52, 86));
+        g.FillEllipse(&inner, scx - sw * 0.5f, scy - sh * 0.5f, sw, sh);
+    }
+
     const Gdiplus::GraphicsState saved = g.Save();
     Gdiplus::Matrix m;
     buildTransform(frame, w, h, m);
@@ -382,7 +401,9 @@ void ImagePetRenderer::drawFrame(Gdiplus::Graphics& g,
     g.DrawImage(f.bitmap.get(), 0, 0, w, h);
     g.Restore(saved);
 
-    // 小爱心与气泡台词画在画布坐标系，不随宠物旋转/缩放
+    // 星光、小爱心与气泡台词画在画布坐标系，不随宠物旋转/缩放
+    drawIdleSparkles(g, frame, static_cast<float>(DesktopPet::kWidth),
+                     static_cast<float>(DesktopPet::kHeight));
     drawHeartsOverlay(g, frame, static_cast<float>(DesktopPet::kWidth),
                       static_cast<float>(DesktopPet::kHeight));
     drawSpeechBubble(g, frame, static_cast<float>(DesktopPet::kWidth),

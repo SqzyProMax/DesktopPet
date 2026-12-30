@@ -53,12 +53,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
                 OutputDebugStringW(L"[DesktopPet] DragEnd\n");
                 desktopPet.say(pet::pickDragEndPhrase(phraseSeed++), 1800);
                 break;
-            case pet::EventType::IdleAction:
-                // 待机卖萌时有一半概率自言自语，避免太吵
-                if ((phraseSeed++ & 1u) == 0u) {
-                    desktopPet.say(pet::pickPetPhrase(phraseSeed), 2200);
-                }
-                break;
             case pet::EventType::RightTap:
                 // 右键：不弹窗，说句拜拜后播放挥手告别 + 缩小消失的退出动画
                 OutputDebugStringW(L"[DesktopPet] RightTap: farewell\n");

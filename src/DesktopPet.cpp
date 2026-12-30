@@ -15,8 +15,6 @@ constexpr uint32_t kJumpMs = 760;
 constexpr uint32_t kWiggleMs = 820;
 constexpr uint32_t kHeartsMs = 1000;
 constexpr uint32_t kExitMs = 1050;
-constexpr uint32_t kIdleActionMinMs = 8000;
-constexpr uint32_t kIdleActionRangeMs = 7000;
 
 float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -88,19 +86,9 @@ void DesktopPet::tick() {
         if (feedbackMs_ >= reactionDurationMs_) {
             feedbackMs_ = 0;
             state_ = PetState::Idle;
-            // 下次自己卖萌的时间：8~15 秒后
-            nextIdleActionMs_ =
-                elapsedMs_ + kIdleActionMinMs + nextRandom() % kIdleActionRangeMs;
         }
     } else if (state_ == PetState::Exiting) {
         exitMs_ += kTickMs;
-    } else if (state_ == PetState::Idle && elapsedMs_ >= nextIdleActionMs_) {
-        // 待机时偶尔自己做个小动作，并通知上层（可以顺带说句话）
-        const uint32_t pick = nextRandom() % 3u;
-        startReaction(pick == 0   ? Reaction::Jump
-                      : pick == 1 ? Reaction::Wiggle
-                                  : Reaction::Hearts);
-        emit(EventType::IdleAction, {0.0f, 0.0f}, {0.0f, 0.0f});
     }
 
     // 拖动倾斜会慢慢回正，让手感有点弹性
@@ -140,7 +128,6 @@ void DesktopPet::updateDrag(float deltaX) {
 void DesktopPet::endDrag(Vec2 local, Vec2 screen) {
     dragTilt_ = 0.0f;
     state_ = PetState::Idle;
-    nextIdleActionMs_ = elapsedMs_ + kIdleActionMinMs;
     computeFrame();
     emit(EventType::DragEnd, local, screen);
 }
@@ -292,6 +279,9 @@ void DesktopPet::computeFrame() {
     } else if (state_ == PetState::Idle) {
         // 待机时缓慢的左右轻摆，比完全静止自然得多
         target.tiltDeg = 0.9f * std::sin(static_cast<float>(elapsedMs_) * 0.0016f);
+        // 约 6.2 秒一轮的星光闪烁（进度交给渲染层算透明度）
+        target.sparkle =
+            static_cast<float>(elapsedMs_ % 6200u) / 6200.0f;
     }
 
     // Live2D 风格的视线/朝向：拎起或退出时不跟随鼠标

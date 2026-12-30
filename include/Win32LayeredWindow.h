@@ -16,6 +16,8 @@
 
 namespace pet {
 
+class QuickPanel;
+
 // GDI+ 生命周期守卫：必须在任何 Gdiplus::Bitmap / Graphics 之前构造、
 // 并在它们全部析构之后再析构。WinMain 里把它放在第一行即可。
 class GdiplusLifetime {
@@ -49,6 +51,8 @@ private:
     void render();
     void cleanup();
 
+    friend class QuickPanel;
+
     // 系统托盘图标与右键菜单
     void addTrayIcon();
     void removeTrayIcon();
@@ -59,6 +63,7 @@ private:
     // 生活小助手：定时喝水/久坐提醒、专注计时与时段问候
     void updateAssistant(uint64_t nowMs);
     void greetOnStart();
+    void setQuickReminder(int minutes);
 
     HINSTANCE hInst_ = nullptr;
     HWND hwnd_ = nullptr;
@@ -81,6 +86,7 @@ private:
     NOTIFYICONDATAW nid_{};
     bool trayAdded_ = false;
     bool paused_ = false;
+    bool panelToggledOff_ = false;
     uint32_t phraseSeed_ = 0;
 
     // 生活小助手状态
@@ -89,7 +95,10 @@ private:
     uint64_t nextWaterMs_ = 0;
     uint64_t nextSitMs_ = 0;
     uint64_t focusEndMs_ = 0;  // 0 表示未开启专注计时
+    uint64_t quickReminderMs_ = 0;  // 面板里设的临时提醒（0 表示未设置）
     uint32_t assistantSeed_ = 0;
+
+    std::unique_ptr<QuickPanel> panel_;
 
     static constexpr UINT kTimerId = 1;
     static constexpr UINT kTrayMsg = WM_APP + 1;

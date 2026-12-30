@@ -1,4 +1,4 @@
-// 开发辅助工具：让状态机在离屏画布上自动演出「待机 -> 四种点击反应 -> 告别退出」，
+// 开发辅助工具：让状态机在离屏画布上自动演出「待机 -> 问候 -> 小助手提醒 -> 告别退出」，
 // 把每一帧以 RGBA 原始像素写入文件，供 tools/make_gif.py 合成 docs/preview.gif。
 // 不参与正式 exe 构建。
 #ifndef NOMINMAX
@@ -72,36 +72,27 @@ int wmain(int argc, wchar_t** argv) {
             ++frames;
         };
 
-        // 1. 待机一小段：让视线跟着一条正弦轨迹摆动，展示 Live2D 风格的视线跟随
-        for (int i = 0; i < 18; ++i) {
-            pet.setLook({std::sin(static_cast<float>(i) * 0.35f) * 0.8f, 0.15f});
+        // 1. 待机：视线沿正弦轨迹摆动，展示柔和投影、星光与 Live2D 风格跟随
+        for (int i = 0; i < 36; ++i) {
+            pet.setLook({std::sin(static_cast<float>(i) * 0.22f) * 0.8f, 0.12f});
             pet.tick();
             capture();
         }
-        pet.say(pet::pickPetPhrase(0), 1500);
-        for (int i = 0; i < 6; ++i) {
+        // 2. 开机问候气泡
+        pet.say(L"下午好，主人～今天也要加油哦！", 1700);
+        for (int i = 0; i < 16; ++i) {
             pet.tick();
             capture();
         }
-        // 2. 连点四次：随机展示 摇头晃脑 / 冒爱心 / 跳跃（不再有转圈）
-        for (int k = 0; k < 4; ++k) {
-            pet.setLook({0.0f, 0.1f});
-            pet.tap({170.0f, 220.0f}, {0.0f, 0.0f});
-            pet.say(pet::pickPetPhrase(static_cast<uint32_t>(k) + 1), 1800);
-            capture();
-            int guard = 0;
-            while (pet.state() != pet::PetState::Idle && guard++ < 60) {
-                pet.tick();
-                capture();
-            }
-            for (int i = 0; i < 3; ++i) {
-                pet.tick();
-                capture();
-            }
-        }
-        // 3. 生活小助手提醒演示（喝口水 + 冒爱心）
+        // 3. 生活小助手提醒（喝口水 + 开心冒爱心）
         pet.playCheer();
-        pet.say(pet::pickWaterPhrase(0), 1600);
+        pet.say(pet::pickWaterPhrase(0), 2200);
+        capture();
+        int guard = 0;
+        while (pet.state() != pet::PetState::Idle && guard++ < 60) {
+            pet.tick();
+            capture();
+        }
         for (int i = 0; i < 22; ++i) {
             pet.tick();
             capture();
@@ -110,7 +101,7 @@ int wmain(int argc, wchar_t** argv) {
         pet.say(L"拜拜啦，要记得想我哦～", 900);
         pet.requestExit();
         capture();
-        int guard = 0;
+        guard = 0;
         while (!pet.exitFinished() && guard++ < 60) {
             pet.tick();
             capture();
