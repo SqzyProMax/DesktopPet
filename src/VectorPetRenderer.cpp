@@ -1,5 +1,6 @@
 #include "VectorPetRenderer.h"
 
+#include "DesktopPet.h"
 #include "PetEffects.h"
 
 #include <algorithm>
@@ -9,9 +10,10 @@
 namespace pet {
 namespace {
 
-constexpr float kCenterX = 80.0f;
-constexpr float kBodyCenterY = 94.0f;
-constexpr float kGroundY = 132.0f;
+// 画布变大了（顶部留给气泡），宠物本体靠脚底居中偏下放置
+constexpr float kCenterX = DesktopPet::kAnchorX;
+constexpr float kGroundY = DesktopPet::kAnchorY - 20.0f;
+constexpr float kBodyCenterY = kGroundY - 38.0f;
 
 void shrinkTriangle(const Gdiplus::PointF in[3], float ratio, Gdiplus::PointF out[3]) {
     const float cx = (in[0].X + in[1].X + in[2].X) / 3.0f;
@@ -41,9 +43,9 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
                   68.0f * shadowScale,
                   14.0f * shadowScale);
 
-    // 旋转/整体缩放只作用于宠物本体，绕身体中心进行
+    // 旋转/整体缩放只作用于宠物本体，绕身体中心进行；视线会让它微微前倾
     const Gdiplus::GraphicsState saved = g.Save();
-    const float rotation = frame.tiltDeg + frame.spinDeg;
+    const float rotation = frame.tiltDeg + frame.spinDeg + frame.lookX * 3.5f;
     if (std::abs(rotation) > 0.01f || std::abs(frame.scale - 1.0f) > 0.001f) {
         const float uniform = std::max(0.05f, frame.scale);
         // GDI+ 的 Append 按调用顺序作用：先把身体中心移到原点，缩放、旋转后再移回
@@ -57,8 +59,8 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
 
     const float bodyW = 76.0f + frame.breath * 3.0f;
     const float bodyH = (68.0f + frame.breath * 3.0f) * frame.squash;
-    const float bodyCx = kCenterX;
-    const float bodyCy = kBodyCenterY - frame.jumpOffset;
+    const float bodyCx = kCenterX + frame.lookX * 3.5f;
+    const float bodyCy = kBodyCenterY - frame.jumpOffset + frame.lookY * 2.0f;
     const float left = bodyCx - bodyW * 0.5f;
     const float right = bodyCx + bodyW * 0.5f;
     const float top = bodyCy - bodyH * 0.5f;
@@ -100,14 +102,15 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
     Gdiplus::SolidBrush bellBrush(Gdiplus::Color(255, 245, 198, 72));
     g.FillEllipse(&bellBrush, bodyCx - 5.0f, collarY + 4.0f, 10.0f, 10.0f);
 
-    // 眼睛：blink 从 0 到 1 逐渐闭合
-    const float eyeY = top + bodyH * 0.43f;
+    // 眼睛：blink 从 0 到 1 逐渐闭合；look 让眼珠跟着鼠标偏一点
+    const float eyeY = top + bodyH * 0.43f + frame.lookY * 1.6f;
     const float eyeOpen = 1.0f - frame.blink;
     Gdiplus::SolidBrush eyeBrush(Gdiplus::Color(255, 66, 52, 46));
     Gdiplus::SolidBrush highlightBrush(Gdiplus::Color(255, 255, 255, 255));
     Gdiplus::Pen closedEyePen(Gdiplus::Color(255, 66, 52, 46), 2.0f);
 
-    const float eyeX[2] = {bodyCx - 17.0f, bodyCx + 17.0f};
+    const float eyeX[2] = {bodyCx - 17.0f + frame.lookX * 2.2f,
+                           bodyCx + 17.0f + frame.lookX * 2.2f};
     for (int i = 0; i < 2; ++i) {
         if (eyeOpen > 0.15f) {
             const float h = 11.0f * eyeOpen;
@@ -134,8 +137,11 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
 
     g.Restore(saved);
 
-    // 小爱心画在画布坐标系，不随宠物旋转/缩放
-    drawHeartsOverlay(g, frame);
+    // 小爱心与气泡台词画在画布坐标系，不随宠物旋转/缩放
+    drawHeartsOverlay(g, frame, static_cast<float>(DesktopPet::kWidth),
+                      static_cast<float>(DesktopPet::kHeight));
+    drawSpeechBubble(g, frame, static_cast<float>(DesktopPet::kWidth),
+                     static_cast<float>(DesktopPet::kHeight));
 }
 
 bool VectorPetRenderer::hitTest(float localX, float localY) const {
@@ -144,9 +150,11 @@ bool VectorPetRenderer::hitTest(float localX, float localY) const {
     const float dy = (localY - kBodyCenterY) / 42.0f;
     if (dx * dx + dy * dy <= 1.0f) return true;
 
-    if (localY >= 44.0f && localY <= 82.0f &&
-        ((localX >= 44.0f && localX <= 74.0f) ||
-         (localX >= 86.0f && localX <= 116.0f))) {
+    const float earTop = kBodyCenterY - 50.0f;
+    const float earBottom = kBodyCenterY - 12.0f;
+    if (localY >= earTop && localY <= earBottom &&
+        ((localX >= kCenterX - 36.0f && localX <= kCenterX - 6.0f) ||
+         (localX >= kCenterX + 6.0f && localX <= kCenterX + 36.0f))) {
         return true;
     }
     return false;

@@ -1,5 +1,7 @@
 #include "Win32LayeredWindow.h"
 
+#include "PetPhrases.h"
+
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -9,6 +11,12 @@ namespace pet {
 namespace {
 
 const wchar_t* kClassName = L"DesktopPetLayeredWindowClass";
+constexpr wchar_t kTrayTip[] = L"小女仆桌宠";
+constexpr UINT kTrayIconId = 1;
+
+float clampf(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
 
 std::wstring logPath() {
     wchar_t modulePath[MAX_PATH]{};
@@ -56,6 +64,7 @@ Win32LayeredWindow::~Win32LayeredWindow() {
 }
 
 void Win32LayeredWindow::cleanup() {
+    removeTrayIcon();
     graphics_.reset();
     bitmap_.reset();
     if (hdcMem_ && oldBmp_) {
@@ -168,7 +177,107 @@ bool Win32LayeredWindow::create(int x, int y) {
     render();  // 先画好第一帧再显示，避免一闪而过的白色方块
     SetTimer(hwnd_, kTimerId, DesktopPet::kTickMs, nullptr);
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    addTrayIcon();
     return true;
+}
+
+void Win32LayeredWindow::addTrayIcon() {
+    if (trayAdded_ || !hwnd_) return;
+
+    // 优先用 exe 里嵌的应用图标（resources/DesktopPet.rc, id=101）
+    const int cx = GetSystemMetrics(SM_CXSMICON);
+    const int cy = GetSystemMetrics(SM_CYSMICON);
+    HICON icon = static_cast<HICON>(
+        LoadImageW(hInst_, MAKEINTRESOURCEW(101), IMAGE_ICON, cx, cy, LR_SHARED));
+    if (!icon) icon = LoadIconW(nullptr, MAKEINTRESOURCEW(32512));  // IDI_APPLICATION
+
+    nid_ = {};
+    nid_.cbSize = sizeof(nid_);
+    nid_.hWnd = hwnd_;
+    nid_.uID = kTrayIconId;
+    nid_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    nid_.uCallbackMessage = kTrayMsg;
+    nid_.hIcon = icon;
+    lstrcpynW(nid_.szTip, kTrayTip, static_cast<int>(sizeof(nid_.szTip) / sizeof(wchar_t)));
+    trayAdded_ = Shell_NotifyIconW(NIM_ADD, &nid_) != FALSE;
+}
+
+void Win32LayeredWindow::removeTrayIcon() {
+    if (!trayAdded_) return;
+    Shell_NotifyIconW(NIM_DELETE, &nid_);
+    trayAdded_ = false;
+}
+
+void Win32LayeredWindow::moveToHome() {
+    const int sw = GetSystemMetrics(SM_CXSCREEN);
+    const int sh = GetSystemMetrics(SM_CYSCREEN);
+    pos_ = {sw - DesktopPet::kWidth - 40, sh - DesktopPet::kHeight - 100};
+}
+
+void Win32LayeredWindow::updateLookAtCursor() {
+    POINT cur{};
+    if (!GetCursorPos(&cur)) return;
+    const float cx = static_cast<float>(pos_.x) + DesktopPet::kWidth * 0.5f;
+    const float cy = static_cast<float>(pos_.y) + DesktopPet::kHeight * 0.55f;
+    constexpr float kRange = 420.0f;
+    pet_.setLook({clampf((static_cast<float>(cur.x) - cx) / kRange, -1.0f, 1.0f),
+                  clampf((static_cast<float>(cur.y) - cy) / kRange, -1.0f, 1.0f)});
+}
+
+void Win32LayeredWindow::showTrayMenu() {
+    if (!hwnd_) return;
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+
+    AppendMenuW(menu, MF_STRING, kMenuPause,
+                paused_ ? L"继续动画" : L"暂停动画");
+    AppendMenuW(menu, MF_STRING, kMenuSay, L"说句话");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kMenuHome, L"回到右下角");
+    AppendMenuW(menu, MF_STRING, kMenuExit, L"挥手告别并退出");
+
+    POINT pt{};
+    GetCursorPos(&pt);
+    // NOACTIVATE 窗口要先设为前台，点击菜单外部才会正常关闭
+    SetForegroundWindow(hwnd_);
+    TrackPopupMenuEx(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y,
+                     hwnd_, nullptr);
+    PostMessageW(hwnd_, WM_NULL, 0, 0);
+    DestroyMenu(menu);
+}
+
+void Win32LayeredWindow::handleTrayCommand(UINT id) {
+    switch (id) {
+        case kMenuPause:
+            paused_ = !paused_;
+            if (paused_) {
+                pet_.say(L"那我先打个盹…", 2200);
+            } else {
+                pet_.say(L"休息好啦～", 1600);
+            }
+            render();
+            break;
+
+        case kMenuSay:
+            pet_.say(pickPetPhrase(phraseSeed_++), 2800);
+            render();
+            break;
+
+        case kMenuHome:
+            moveToHome();
+            render();
+            break;
+
+        case kMenuExit:
+            paused_ = false;
+            pet_.say(L"拜拜啦，要记得想我哦～", 1000);
+            pet_.requestExit();
+            render();
+            break;
+
+        default:
+            break;
+    }
 }
 
 bool Win32LayeredWindow::createSurface() {
@@ -272,6 +381,8 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
     switch (msg) {
         case WM_TIMER: {
             if (wp == kTimerId) {
+                if (paused_) return 0;  // 托盘菜单选择「暂停动画」时画面定格
+                updateLookAtCursor();   // 让宠物视线/身体微微朝向鼠标
                 pet_.tick();
                 render();
                 if (pet_.exitFinished()) {
@@ -279,6 +390,23 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                     DestroyWindow(hwnd);
                 }
             }
+            return 0;
+        }
+
+        case kTrayMsg: {
+            const UINT ev = LOWORD(lp);
+            if (ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU) {
+                showTrayMenu();
+            } else if (ev == WM_LBUTTONUP) {
+                // 左键点托盘图标：随机说句话
+                pet_.say(pickPetPhrase(phraseSeed_++), 2800);
+                render();
+            }
+            return 0;
+        }
+
+        case WM_COMMAND: {
+            handleTrayCommand(LOWORD(wp));
             return 0;
         }
 
@@ -376,6 +504,7 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_DESTROY:
             KillTimer(hwnd, kTimerId);
+            removeTrayIcon();
             PostQuitMessage(0);
             return 0;
 

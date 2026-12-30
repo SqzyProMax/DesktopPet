@@ -13,8 +13,8 @@
 namespace pet {
 namespace {
 
-constexpr float kMaxDrawW = 124.0f;  // 留出呼吸/倾斜余量
-constexpr float kMaxDrawH = 108.0f;  // 顶部给跳跃留出 34px 以上空间
+constexpr float kMaxDrawW = 160.0f;  // 画布加宽后可以画得更大一些
+constexpr float kMaxDrawH = 112.0f;  // 顶部留给气泡台词 + 跳跃空间
 constexpr BYTE kAlphaThreshold = 24;
 constexpr int kColorKeyTolerance = 42;
 constexpr int kColorKeyFeather = 24;
@@ -329,12 +329,17 @@ void ImagePetRenderer::reloadIfNeeded() const {
 
 void ImagePetRenderer::buildTransform(const PetFrame& frame, int imgW, int imgH,
                                       Gdiplus::Matrix& out) {
-    constexpr float kAnchorX = DesktopPet::kWidth * 0.5f;
-    constexpr float kAnchorY = DesktopPet::kHeight - 8.0f;
+    constexpr float kAnchorX = DesktopPet::kAnchorX;
+    constexpr float kAnchorY = DesktopPet::kAnchorY;
     const float squash = std::max(0.5f, frame.squash);
     const float uniform = std::max(0.05f, frame.scale);
-    const float sy = (1.0f + frame.breath * 0.028f) * squash * uniform;
+    // Live2D 风格细节：眨眼时轻微下压点头；视线方向让身体微微前倾/平移
+    const float blinkDip = 1.0f - 0.035f * frame.blink;
+    const float sy = (1.0f + frame.breath * 0.028f) * squash * uniform * blinkDip;
     const float sx = (1.0f - frame.breath * 0.012f) / std::sqrt(squash) * uniform;
+    const float lookTilt = frame.tiltDeg + frame.lookX * 4.0f;
+    const float lookShiftX = frame.lookX * 5.0f;
+    const float lookShiftY = frame.lookY * 2.5f + 1.2f * frame.blink;
 
     // 注意：GDI+ 的 MatrixOrderAppend 是「按调用顺序依次作用」到点上。
     // 因此按 图像坐标 -> 底边中心归零 -> 缩放 -> 绕身体中心自转 -> 绕脚底倾斜 -> 平移到锚点
@@ -348,8 +353,10 @@ void ImagePetRenderer::buildTransform(const PetFrame& frame, int imgW, int imgH,
         out.Rotate(frame.spinDeg, Gdiplus::MatrixOrderAppend);
         out.Translate(0.0f, centerY, Gdiplus::MatrixOrderAppend);
     }
-    out.Rotate(frame.tiltDeg, Gdiplus::MatrixOrderAppend);
-    out.Translate(kAnchorX, kAnchorY - frame.jumpOffset, Gdiplus::MatrixOrderAppend);
+    out.Rotate(lookTilt, Gdiplus::MatrixOrderAppend);
+    out.Translate(kAnchorX + lookShiftX,
+                  kAnchorY - frame.jumpOffset + lookShiftY,
+                  Gdiplus::MatrixOrderAppend);
 }
 
 void ImagePetRenderer::drawFrame(Gdiplus::Graphics& g,
@@ -381,8 +388,11 @@ void ImagePetRenderer::drawFrame(Gdiplus::Graphics& g,
     g.DrawImage(f.bitmap.get(), 0, 0, w, h);
     g.Restore(saved);
 
-    // 小爱心画在画布坐标系，不随宠物旋转/缩放
-    drawHeartsOverlay(g, frame);
+    // 小爱心与气泡台词画在画布坐标系，不随宠物旋转/缩放
+    drawHeartsOverlay(g, frame, static_cast<float>(DesktopPet::kWidth),
+                      static_cast<float>(DesktopPet::kHeight));
+    drawSpeechBubble(g, frame, static_cast<float>(DesktopPet::kWidth),
+                     static_cast<float>(DesktopPet::kHeight));
 }
 
 bool ImagePetRenderer::hitTest(float localX, float localY) const {

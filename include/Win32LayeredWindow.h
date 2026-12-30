@@ -5,8 +5,10 @@
 #endif
 // 注意：不要用 WIN32_LEAN_AND_MEAN，gdiplus.h 需要完整的 COM/OLE 头文件
 #include <windows.h>
+#include <shellapi.h>
 #include <gdiplus.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -47,6 +49,14 @@ private:
     void render();
     void cleanup();
 
+    // 系统托盘图标与右键菜单
+    void addTrayIcon();
+    void removeTrayIcon();
+    void showTrayMenu();
+    void handleTrayCommand(UINT id);
+    void moveToHome();
+    void updateLookAtCursor();
+
     HINSTANCE hInst_ = nullptr;
     HWND hwnd_ = nullptr;
     DesktopPet& pet_;
@@ -65,8 +75,19 @@ private:
     POINT downScreen_{0, 0};
     POINT downWindow_{0, 0};
 
+    NOTIFYICONDATAW nid_{};
+    bool trayAdded_ = false;
+    bool paused_ = false;
+    uint32_t phraseSeed_ = 0;
+
     static constexpr UINT kTimerId = 1;
+    static constexpr UINT kTrayMsg = WM_APP + 1;
     static constexpr int kDragThreshold = 5;
+
+    static constexpr UINT kMenuPause = 1001;
+    static constexpr UINT kMenuSay = 1002;
+    static constexpr UINT kMenuHome = 1003;
+    static constexpr UINT kMenuExit = 1004;
 };
 
 }  // namespace pet

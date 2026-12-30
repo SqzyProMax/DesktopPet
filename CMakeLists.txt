@@ -20,7 +20,7 @@ endif()
 add_executable(DesktopPet WIN32 ${PET_SOURCES})
 
 target_include_directories(DesktopPet PRIVATE include)
-target_link_libraries(DesktopPet PRIVATE gdiplus user32 gdi32)
+target_link_libraries(DesktopPet PRIVATE gdiplus user32 gdi32 shell32)
 
 if(MSVC)
     target_compile_options(DesktopPet PRIVATE /utf-8)

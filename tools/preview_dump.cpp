@@ -13,6 +13,9 @@
 
 #include "DesktopPet.h"
 #include "ImagePetRenderer.h"
+#include "PetPhrases.h"
+
+#include <cmath>
 
 namespace {
 
@@ -69,26 +72,35 @@ int wmain(int argc, wchar_t** argv) {
             ++frames;
         };
 
-        // 1. 待机一小段
-        for (int i = 0; i < 14; ++i) {
+        // 1. 待机一小段：让视线跟着一条正弦轨迹摆动，展示 Live2D 风格的视线跟随
+        for (int i = 0; i < 18; ++i) {
+            pet.setLook({std::sin(static_cast<float>(i) * 0.35f) * 0.8f, 0.15f});
+            pet.tick();
+            capture();
+        }
+        pet.say(pet::pickPetPhrase(0), 1500);
+        for (int i = 0; i < 6; ++i) {
             pet.tick();
             capture();
         }
         // 2. 连点四次：在固定种子下依次是 摇头晃脑 / 转圈 / 冒爱心 / 跳跃
         for (int k = 0; k < 4; ++k) {
-            pet.tap({80.0f, 80.0f}, {0.0f, 0.0f});
+            pet.setLook({0.0f, 0.1f});
+            pet.tap({130.0f, 160.0f}, {0.0f, 0.0f});
+            pet.say(pet::pickPetPhrase(static_cast<uint32_t>(k) + 1), 1800);
             capture();
             int guard = 0;
             while (pet.state() != pet::PetState::Idle && guard++ < 60) {
                 pet.tick();
                 capture();
             }
-            for (int i = 0; i < 4; ++i) {
+            for (int i = 0; i < 3; ++i) {
                 pet.tick();
                 capture();
             }
         }
         // 3. 右键告别动画
+        pet.say(L"拜拜啦，要记得想我哦～", 900);
         pet.requestExit();
         capture();
         int guard = 0;

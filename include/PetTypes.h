@@ -19,7 +19,8 @@ enum class EventType {
     DoubleTap,  // 双击
     RightTap,   // 右键单击
     DragStart,  // 开始拖动
-    DragEnd     // 结束拖动
+    DragEnd,    // 结束拖动
+    IdleAction  // 待机时自己随机卖了个萌（不来自鼠标）
 };
 
 struct Vec2 {
@@ -45,6 +46,15 @@ struct PetFrame {
     float spinDeg = 0.0f;       // 绕身体中心的额外旋转角度（转圈动作）
     float scale = 1.0f;         // 整体缩放（退出时缩小消失）
     float hearts = 0.0f;        // 0..1，头顶飘起小爱心的进度
+
+    // Live2D 风格的视线/身体朝向：-1..1，由窗口层每帧读取鼠标位置后传入
+    float lookX = 0.0f;
+    float lookY = 0.0f;
+
+    // 气泡台词：bubbleText 指向 DesktopPet 内部字符串，只在本次 drawFrame 调用期间有效
+    const wchar_t* bubbleText = nullptr;
+    float bubbleAlpha = 0.0f;   // 0..1 气泡整体透明度
+    float bubbleScale = 1.0f;   // 弹出时的小缩放（0.86 -> 1）
 };
 
 // 交互事件回调：以后加台词气泡、音效、点击计数都从这里接

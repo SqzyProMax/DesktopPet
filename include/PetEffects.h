@@ -9,18 +9,20 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cwchar>
 
 #include "PetTypes.h"
 
 namespace pet {
 
 // 头顶飘起的小爱心特效（画在画布坐标系，不随宠物本体旋转/缩放）
-inline void drawHeartsOverlay(Gdiplus::Graphics& g, const PetFrame& frame) {
+inline void drawHeartsOverlay(Gdiplus::Graphics& g, const PetFrame& frame,
+                              float canvasW, float canvasH) {
     if (frame.hearts <= 0.0f || frame.hearts >= 1.0f) return;
 
     constexpr float kPi = 3.14159265358979323846f;
-    constexpr float kBaseX = 80.0f;
-    constexpr float kBaseY = 66.0f;
+    const float baseX = canvasW * 0.5f;
+    const float baseY = canvasH - 94.0f;
 
     const Gdiplus::SmoothingMode oldMode = g.GetSmoothingMode();
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -35,8 +37,8 @@ inline void drawHeartsOverlay(Gdiplus::Graphics& g, const PetFrame& frame) {
 
         const float alpha = std::sin(kPi * local);
         const float s = sizes[i];
-        const float cx = kBaseX + offsets[i][0];
-        const float cy = kBaseY + offsets[i][1] - local * 40.0f;
+        const float cx = baseX + offsets[i][0];
+        const float cy = baseY + offsets[i][1] - local * 40.0f;
 
         Gdiplus::GraphicsPath path;
         path.AddBezier(cx, cy + s * 0.35f,
@@ -55,6 +57,113 @@ inline void drawHeartsOverlay(Gdiplus::Graphics& g, const PetFrame& frame) {
     }
 
     g.SetSmoothingMode(oldMode);
+}
+
+// 选一个系统里装了的中文字体（GDI+ 字体缺失时中文会变方块）
+inline const wchar_t* pickCjkFontFamily() {
+    static const wchar_t* const kCandidates[] = {
+        L"Microsoft YaHei UI", L"Microsoft YaHei",
+        L"SimHei", L"SimSun", L"Segoe UI"
+    };
+    for (const wchar_t* name : kCandidates) {
+        Gdiplus::FontFamily family(name);
+        if (family.IsAvailable()) return name;
+    }
+    return L"Microsoft YaHei UI";
+}
+
+// 圆角矩形路径
+inline void buildRoundRectPath(Gdiplus::GraphicsPath& path, float left, float top,
+                               float width, float height, float radius) {
+    const float r = std::min({radius, width * 0.5f, height * 0.5f});
+    const float d = r * 2.0f;
+    path.AddArc(left, top, d, d, 180.0f, 90.0f);
+    path.AddArc(left + width - d, top, d, d, 270.0f, 90.0f);
+    path.AddArc(left + width - d, top + height - d, d, d, 0.0f, 90.0f);
+    path.AddArc(left, top + height - d, d, d, 90.0f, 90.0f);
+    path.CloseFigure();
+}
+
+// 头顶气泡台词：白色圆角气泡 + 小尾巴指向宠物
+inline void drawSpeechBubble(Gdiplus::Graphics& g, const PetFrame& frame,
+                             float canvasW, float canvasH) {
+    if (frame.bubbleText == nullptr || frame.bubbleText[0] == L'\0' ||
+        frame.bubbleAlpha <= 0.01f) {
+        return;
+    }
+
+    const Gdiplus::SmoothingMode oldSmooth = g.GetSmoothingMode();
+    const Gdiplus::TextRenderingHint oldHint = g.GetTextRenderingHint();
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAlias);
+
+    Gdiplus::Font font(pickCjkFontFamily(), 12.5f, Gdiplus::FontStyleRegular,
+                       Gdiplus::UnitPixel);
+    const INT textLen = static_cast<INT>(std::wcslen(frame.bubbleText));
+
+    Gdiplus::RectF bound;
+    g.MeasureString(frame.bubbleText, textLen, &font,
+                    Gdiplus::PointF(0.0f, 0.0f), &bound);
+
+    constexpr float kPadX = 11.0f;
+    constexpr float kPadY = 6.0f;
+    const float maxW = canvasW - 14.0f;
+    const float bubbleW = std::min(std::max(bound.Width + kPadX * 2.0f, 52.0f), maxW);
+    const float bubbleH = std::max(bound.Height + kPadY * 2.0f, 30.0f);
+
+    const float cx = canvasW * 0.5f;
+    const float bottom = canvasH - 170.0f;  // 气泡底边（尾巴根部）
+    const float left = cx - bubbleW * 0.5f;
+    const float top = bottom - bubbleH;
+
+    const float alpha = std::clamp(frame.bubbleAlpha, 0.0f, 1.0f);
+    const BYTE fillA = static_cast<BYTE>(alpha * 246.0f);
+    const BYTE borderA = static_cast<BYTE>(alpha * 220.0f);
+    const BYTE textA = static_cast<BYTE>(alpha * 255.0f);
+
+    const Gdiplus::GraphicsState saved = g.Save();
+    if (std::abs(frame.bubbleScale - 1.0f) > 0.001f) {
+        Gdiplus::Matrix m;
+        // GDI+ 的 Append 按调用顺序作用于点：先平移到原点 -> 缩放 -> 再移回
+        m.Translate(-cx, -bottom, Gdiplus::MatrixOrderAppend);
+        m.Scale(frame.bubbleScale, frame.bubbleScale, Gdiplus::MatrixOrderAppend);
+        m.Translate(cx, bottom, Gdiplus::MatrixOrderAppend);
+        g.SetTransform(&m);
+    }
+
+    Gdiplus::SolidBrush fillBrush(Gdiplus::Color(fillA, 255, 255, 255));
+    Gdiplus::Pen borderPen(Gdiplus::Color(borderA, 142, 168, 216), 1.3f);
+    borderPen.SetLineJoin(Gdiplus::LineJoinRound);
+
+    Gdiplus::GraphicsPath bubblePath;
+    buildRoundRectPath(bubblePath, left, top, bubbleW, bubbleH, bubbleH * 0.46f);
+    g.FillPath(&fillBrush, &bubblePath);
+    g.DrawPath(&borderPen, &bubblePath);
+
+    // 小尾巴：先盖掉底边一小段，再描两条斜边
+    constexpr float kTailHalf = 5.5f;
+    constexpr float kTailH = 8.0f;
+    Gdiplus::PointF tail[3] = {
+        {cx - kTailHalf, bottom - 1.0f},
+        {cx + kTailHalf, bottom - 1.0f},
+        {cx, bottom + kTailH}
+    };
+    g.FillPolygon(&fillBrush, tail, 3);
+    g.DrawLine(&borderPen, tail[0].X, tail[0].Y, tail[2].X, tail[2].Y);
+    g.DrawLine(&borderPen, tail[1].X, tail[1].Y, tail[2].X, tail[2].Y);
+
+    Gdiplus::StringFormat format;
+    format.SetAlignment(Gdiplus::StringAlignmentCenter);
+    format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap |
+                          Gdiplus::StringFormatFlagsNoClip);
+    Gdiplus::SolidBrush textBrush(Gdiplus::Color(textA, 72, 86, 124));
+    Gdiplus::RectF textRect(left + 3.0f, top + 1.0f, bubbleW - 6.0f, bubbleH - 2.0f);
+    g.DrawString(frame.bubbleText, textLen, &font, textRect, &format, &textBrush);
+
+    g.Restore(saved);
+    g.SetTextRenderingHint(oldHint);
+    g.SetSmoothingMode(oldSmooth);
 }
 
 }  // namespace pet

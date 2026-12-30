@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 
 #include "IPetRenderer.h"
 #include "PetTypes.h"
@@ -11,8 +12,11 @@ namespace pet {
 // 平台无关的宠物核心：负责动画状态机、帧参数计算与交互事件分发
 class DesktopPet {
 public:
-    static constexpr int kWidth = 160;
-    static constexpr int kHeight = 160;
+    // 画布：下半部分留给宠物本体，顶部约 70px 给气泡台词
+    static constexpr int kWidth = 260;
+    static constexpr int kHeight = 240;
+    static constexpr float kAnchorX = kWidth * 0.5f;   // 宠物脚底中心
+    static constexpr float kAnchorY = kHeight - 8.0f;
     static constexpr uint32_t kTickMs = 50;  // 20 FPS 的定时器间隔
 
     explicit DesktopPet(std::unique_ptr<IPetRenderer> renderer);
@@ -29,6 +33,12 @@ public:
     void tap(Vec2 local, Vec2 screen);
     void doubleTap(Vec2 local, Vec2 screen);
     void rightTap(Vec2 local, Vec2 screen);
+
+    // 头顶冒出气泡台词；再次调用会替换当前台词并重新计时
+    void say(const std::wstring& text, uint32_t durationMs = 2600);
+
+    // 设置视线/身体朝向目标（-1..1），状态机会在 tick() 里把它平滑过去
+    void setLook(Vec2 look);
 
     // 播放告别动画并退出；播完后 exitFinished() 变为 true，由窗口层负责关闭
     void requestExit();
@@ -67,6 +77,17 @@ private:
     Reaction reaction_ = Reaction::Jump;
     uint32_t rngState_ = 0x9E3779B9u;
     float dragTilt_ = 0.0f;
+
+    std::wstring bubbleText_;
+    uint32_t bubbleMs_ = 0;
+    uint32_t bubbleDurationMs_ = 0;
+    bool bubbleActive_ = false;
+
+    float lookX_ = 0.0f;
+    float lookY_ = 0.0f;
+    float lookTargetX_ = 0.0f;
+    float lookTargetY_ = 0.0f;
+
     PetFrame frame_{};
 };
 

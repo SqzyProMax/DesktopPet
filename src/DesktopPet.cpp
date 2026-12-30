@@ -1,5 +1,6 @@
 #include "DesktopPet.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -73,6 +74,19 @@ void DesktopPet::startReaction(Reaction reaction) {
 void DesktopPet::tick() {
     elapsedMs_ += kTickMs;
 
+    // 气泡计时与淡入淡出
+    if (bubbleActive_) {
+        bubbleMs_ += kTickMs;
+        if (bubbleMs_ >= bubbleDurationMs_) {
+            bubbleActive_ = false;
+            bubbleMs_ = 0;
+        }
+    }
+
+    // 视线平滑跟随光标（指数缓动）
+    lookX_ += (lookTargetX_ - lookX_) * 0.22f;
+    lookY_ += (lookTargetY_ - lookY_) * 0.22f;
+
     if (state_ == PetState::Feedback) {
         feedbackMs_ += kTickMs;
         if (feedbackMs_ >= reactionDurationMs_) {
@@ -85,12 +99,13 @@ void DesktopPet::tick() {
     } else if (state_ == PetState::Exiting) {
         exitMs_ += kTickMs;
     } else if (state_ == PetState::Idle && elapsedMs_ >= nextIdleActionMs_) {
-        // 待机时偶尔自己做个小动作，不触发交互事件
+        // 待机时偶尔自己做个小动作，并通知上层（可以顺带说句话）
         const uint32_t pick = nextRandom() % 4u;
         startReaction(pick == 0   ? Reaction::Jump
                       : pick == 1 ? Reaction::Wiggle
                       : pick == 2 ? Reaction::Spin
                                   : Reaction::Hearts);
+        emit(EventType::IdleAction, {0.0f, 0.0f}, {0.0f, 0.0f});
     }
 
     // 拖动倾斜会慢慢回正，让手感有点弹性
@@ -142,6 +157,20 @@ void DesktopPet::doubleTap(Vec2 local, Vec2 screen) {
 void DesktopPet::rightTap(Vec2 local, Vec2 screen) {
     // 右键默认只发事件，不打断待机动画；是否退出由上层回调决定
     emit(EventType::RightTap, local, screen);
+}
+
+void DesktopPet::say(const std::wstring& text, uint32_t durationMs) {
+    if (text.empty()) return;
+    bubbleText_ = text;
+    bubbleMs_ = 0;
+    bubbleDurationMs_ = durationMs < 400u ? 400u : durationMs;
+    bubbleActive_ = true;
+    computeFrame();
+}
+
+void DesktopPet::setLook(Vec2 look) {
+    lookTargetX_ = clampf(look.x, -1.0f, 1.0f);
+    lookTargetY_ = clampf(look.y, -1.0f, 1.0f);
 }
 
 void DesktopPet::requestExit() {
@@ -244,6 +273,27 @@ void DesktopPet::computeFrame() {
     frame_.breath = (state_ == PetState::Dragging) ? breath * 0.25f : breath;
     frame_.blink = (state_ == PetState::Dragging) ? 0.0f : blink;
     frame_.tiltDeg = (state_ == PetState::Dragging) ? dragTilt_ : 0.0f;
+
+    // Live2D 风格的视线/朝向：挤出/退出时不跟随鼠标
+    if (state_ == PetState::Dragging || state_ == PetState::Exiting) {
+        frame_.lookX = 0.0f;
+        frame_.lookY = 0.0f;
+    } else {
+        frame_.lookX = lookX_;
+        frame_.lookY = lookY_;
+    }
+
+    // 气泡台词：弹出 12% 时间放大回弹，最后 18% 时间淡出
+    if (bubbleActive_ && !bubbleText_.empty()) {
+        const float p = clampf(
+            static_cast<float>(bubbleMs_) / static_cast<float>(bubbleDurationMs_),
+            0.0f, 1.0f);
+        const float fadeIn = clampf(p / 0.12f, 0.0f, 1.0f);
+        const float fadeOut = clampf((1.0f - p) / 0.18f, 0.0f, 1.0f);
+        frame_.bubbleText = bubbleText_.c_str();
+        frame_.bubbleAlpha = std::min(fadeIn, fadeOut);
+        frame_.bubbleScale = 0.86f + 0.14f * smoothStep(fadeIn);
+    }
 
     if (state_ == PetState::Feedback) {
         const float t =
