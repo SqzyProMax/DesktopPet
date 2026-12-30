@@ -56,6 +56,9 @@ private:
     void handleTrayCommand(UINT id);
     void moveToHome();
     void updateLookAtCursor();
+    // 生活小助手：定时喝水/久坐提醒、专注计时与时段问候
+    void updateAssistant(uint64_t nowMs);
+    void greetOnStart();
 
     HINSTANCE hInst_ = nullptr;
     HWND hwnd_ = nullptr;
@@ -80,6 +83,14 @@ private:
     bool paused_ = false;
     uint32_t phraseSeed_ = 0;
 
+    // 生活小助手状态
+    bool waterReminderOn_ = true;
+    bool sitReminderOn_ = true;
+    uint64_t nextWaterMs_ = 0;
+    uint64_t nextSitMs_ = 0;
+    uint64_t focusEndMs_ = 0;  // 0 表示未开启专注计时
+    uint32_t assistantSeed_ = 0;
+
     static constexpr UINT kTimerId = 1;
     static constexpr UINT kTrayMsg = WM_APP + 1;
     static constexpr int kDragThreshold = 5;
@@ -88,6 +99,9 @@ private:
     static constexpr UINT kMenuSay = 1002;
     static constexpr UINT kMenuHome = 1003;
     static constexpr UINT kMenuExit = 1004;
+    static constexpr UINT kMenuWater = 1005;
+    static constexpr UINT kMenuSit = 1006;
+    static constexpr UINT kMenuFocus = 1007;
 };
 
 }  // namespace pet

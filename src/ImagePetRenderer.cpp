@@ -13,8 +13,8 @@
 namespace pet {
 namespace {
 
-constexpr float kMaxDrawW = 160.0f;  // 画布加宽后可以画得更大一些
-constexpr float kMaxDrawH = 112.0f;  // 顶部留给气泡台词 + 跳跃空间
+constexpr float kMaxDrawW = 220.0f;  // 画布加大后宠物也能画得更大
+constexpr float kMaxDrawH = 162.0f;  // 顶部留给气泡台词 + 跳跃空间
 constexpr BYTE kAlphaThreshold = 24;
 constexpr int kColorKeyTolerance = 42;
 constexpr int kColorKeyFeather = 24;
@@ -337,9 +337,9 @@ void ImagePetRenderer::buildTransform(const PetFrame& frame, int imgW, int imgH,
     const float blinkDip = 1.0f - 0.035f * frame.blink;
     const float sy = (1.0f + frame.breath * 0.028f) * squash * uniform * blinkDip;
     const float sx = (1.0f - frame.breath * 0.012f) / std::sqrt(squash) * uniform;
-    const float lookTilt = frame.tiltDeg + frame.lookX * 4.0f;
-    const float lookShiftX = frame.lookX * 5.0f;
-    const float lookShiftY = frame.lookY * 2.5f + 1.2f * frame.blink;
+    const float lookTilt = frame.tiltDeg + frame.lookX * 4.5f;
+    const float lookShiftX = frame.lookX * 6.5f;
+    const float lookShiftY = frame.lookY * 3.2f + 1.5f * frame.blink;
 
     // 注意：GDI+ 的 MatrixOrderAppend 是「按调用顺序依次作用」到点上。
     // 因此按 图像坐标 -> 底边中心归零 -> 缩放 -> 绕身体中心自转 -> 绕脚底倾斜 -> 平移到锚点

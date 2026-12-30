@@ -86,7 +86,7 @@ int wmain(int argc, wchar_t** argv) {
         // 2. 连点四次：在固定种子下依次是 摇头晃脑 / 转圈 / 冒爱心 / 跳跃
         for (int k = 0; k < 4; ++k) {
             pet.setLook({0.0f, 0.1f});
-            pet.tap({130.0f, 160.0f}, {0.0f, 0.0f});
+            pet.tap({170.0f, 220.0f}, {0.0f, 0.0f});
             pet.say(pet::pickPetPhrase(static_cast<uint32_t>(k) + 1), 1800);
             capture();
             int guard = 0;
@@ -99,7 +99,14 @@ int wmain(int argc, wchar_t** argv) {
                 capture();
             }
         }
-        // 3. 右键告别动画
+        // 3. 生活小助手提醒演示（喝口水 + 冒爱心）
+        pet.playCheer();
+        pet.say(pet::pickWaterPhrase(0), 1600);
+        for (int i = 0; i < 22; ++i) {
+            pet.tick();
+            capture();
+        }
+        // 4. 右键告别动画
         pet.say(L"拜拜啦，要记得想我哦～", 900);
         pet.requestExit();
         capture();

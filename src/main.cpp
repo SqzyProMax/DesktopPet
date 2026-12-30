@@ -69,8 +69,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     });
 
     // 初始位置放在主屏右下角偏上一点
-    const int x = GetSystemMetrics(SM_CXSCREEN) - pet::DesktopPet::kWidth - 40;
-    const int y = GetSystemMetrics(SM_CYSCREEN) - pet::DesktopPet::kHeight - 100;
+    const int x = GetSystemMetrics(SM_CXSCREEN) - pet::DesktopPet::kWidth - 36;
+    const int y = GetSystemMetrics(SM_CYSCREEN) - pet::DesktopPet::kHeight - 72;
 
     pet::Win32LayeredWindow window(hInst, desktopPet);
     if (!window.create(x, y)) {

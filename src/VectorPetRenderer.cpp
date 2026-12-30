@@ -10,10 +10,13 @@
 namespace pet {
 namespace {
 
-// 画布变大了（顶部留给气泡），宠物本体靠脚底居中偏下放置
-constexpr float kCenterX = DesktopPet::kAnchorX;
-constexpr float kGroundY = DesktopPet::kAnchorY - 20.0f;
-constexpr float kBodyCenterY = kGroundY - 38.0f;
+// 矢量小猫按 160x160 的虚拟坐标绘制，再整体缩放到当前画布
+constexpr float kScale = 1.45f;
+constexpr float kCenterX = 80.0f;
+constexpr float kGroundY = 132.0f;
+constexpr float kBodyCenterY = 94.0f;
+constexpr float kVirtualAnchorX = 80.0f;
+constexpr float kVirtualAnchorY = 152.0f;
 
 void shrinkTriangle(const Gdiplus::PointF in[3], float ratio, Gdiplus::PointF out[3]) {
     const float cx = (in[0].X + in[1].X + in[2].X) / 3.0f;
@@ -31,6 +34,17 @@ std::unique_ptr<IPetRenderer> makeVectorPetRenderer() {
 }
 
 void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) const {
+    // 虚拟坐标(160x160) -> 当前画布：脚底对齐锚点并按 kScale 放大
+    const Gdiplus::GraphicsState canvasSaved = g.Save();
+    {
+        Gdiplus::Matrix base;
+        base.Translate(-kVirtualAnchorX, -kVirtualAnchorY, Gdiplus::MatrixOrderAppend);
+        base.Scale(kScale, kScale, Gdiplus::MatrixOrderAppend);
+        base.Translate(DesktopPet::kAnchorX, DesktopPet::kAnchorY,
+                       Gdiplus::MatrixOrderAppend);
+        g.SetTransform(&base);
+    }
+
     // 地面阴影固定在地板上，跳跃时缩小变淡，不随身体旋转
     const float shadowScale =
         std::max(0.55f, 1.0f - frame.jumpOffset / 85.0f);
@@ -46,14 +60,18 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
     // 旋转/整体缩放只作用于宠物本体，绕身体中心进行；视线会让它微微前倾
     const Gdiplus::GraphicsState saved = g.Save();
     const float rotation = frame.tiltDeg + frame.spinDeg + frame.lookX * 3.5f;
-    if (std::abs(rotation) > 0.01f || std::abs(frame.scale - 1.0f) > 0.001f) {
-        const float uniform = std::max(0.05f, frame.scale);
-        // GDI+ 的 Append 按调用顺序作用：先把身体中心移到原点，缩放、旋转后再移回
+    const float uniform = std::max(0.05f, frame.scale);
+    {
+        // GDI+ 的 Append 按调用顺序作用：身体中心旋转 -> 缩放 -> 对齐脚底锚点
         Gdiplus::Matrix m;
         m.Translate(-kCenterX, -kBodyCenterY, Gdiplus::MatrixOrderAppend);
         m.Scale(uniform, uniform, Gdiplus::MatrixOrderAppend);
         m.Rotate(rotation, Gdiplus::MatrixOrderAppend);
         m.Translate(kCenterX, kBodyCenterY, Gdiplus::MatrixOrderAppend);
+        m.Translate(-kVirtualAnchorX, -kVirtualAnchorY, Gdiplus::MatrixOrderAppend);
+        m.Scale(kScale, kScale, Gdiplus::MatrixOrderAppend);
+        m.Translate(DesktopPet::kAnchorX, DesktopPet::kAnchorY,
+                    Gdiplus::MatrixOrderAppend);
         g.SetTransform(&m);
     }
 
@@ -136,6 +154,7 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
     g.DrawArc(&mouthPen, bodyCx, eyeY + 11.0f, 7.0f, 6.0f, 10.0f, 160.0f);
 
     g.Restore(saved);
+    g.Restore(canvasSaved);
 
     // 小爱心与气泡台词画在画布坐标系，不随宠物旋转/缩放
     drawHeartsOverlay(g, frame, static_cast<float>(DesktopPet::kWidth),
@@ -145,16 +164,15 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
 }
 
 bool VectorPetRenderer::hitTest(float localX, float localY) const {
-    // 近似身体椭圆与两只耳朵的覆盖范围；透明四角返回 false
-    const float dx = (localX - kCenterX) / 44.0f;
-    const float dy = (localY - kBodyCenterY) / 42.0f;
+    // 先换算回 160x160 虚拟坐标，再近似身体椭圆与两只耳朵的覆盖范围
+    const float vx = (localX - DesktopPet::kAnchorX) / kScale + kVirtualAnchorX;
+    const float vy = (localY - DesktopPet::kAnchorY) / kScale + kVirtualAnchorY;
+    const float dx = (vx - kCenterX) / 44.0f;
+    const float dy = (vy - kBodyCenterY) / 42.0f;
     if (dx * dx + dy * dy <= 1.0f) return true;
 
-    const float earTop = kBodyCenterY - 50.0f;
-    const float earBottom = kBodyCenterY - 12.0f;
-    if (localY >= earTop && localY <= earBottom &&
-        ((localX >= kCenterX - 36.0f && localX <= kCenterX - 6.0f) ||
-         (localX >= kCenterX + 6.0f && localX <= kCenterX + 36.0f))) {
+    if (vy >= 44.0f && vy <= 82.0f &&
+        ((vx >= 44.0f && vx <= 74.0f) || (vx >= 86.0f && vx <= 116.0f))) {
         return true;
     }
     return false;

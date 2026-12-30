@@ -12,7 +12,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-W, H = 260, 240   # 与 DesktopPet::kWidth / kHeight 保持一致
+W, H = 340, 320   # 与 DesktopPet::kWidth / kHeight 保持一致
 FONT_BOLD = r"C:\Windows\Fonts\msyhbd.ttc"
 FONT_REG = r"C:\Windows\Fonts\msyh.ttc"
 
@@ -35,7 +35,7 @@ def rounded_mask(size, radius):
     return m
 
 
-def frame_on_backdrop(frame: Image.Image, scale: float = 1.5) -> Image.Image:
+def frame_on_backdrop(frame: Image.Image, scale: float = 1.12) -> Image.Image:
     """把透明宠物帧放到柔和的渐变圆角卡片背景上。"""
     cw, ch = round(W * scale), round(H * scale)
     bg = gradient((cw, ch), (226, 241, 255), (255, 226, 240)).convert("RGBA")
@@ -47,7 +47,7 @@ def frame_on_backdrop(frame: Image.Image, scale: float = 1.5) -> Image.Image:
     pet = frame.resize((cw, ch), Image.LANCZOS)
     bg.alpha_composite(pet)
     out = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
-    out.paste(bg, (0, 0), rounded_mask((cw, ch), 32))
+    out.paste(bg, (0, 0), rounded_mask((cw, ch), 28))
     return out.convert("RGB")
 
 
@@ -60,7 +60,7 @@ def make_gif(raw_path: str):
         chunk = data[i * frame_bytes:(i + 1) * frame_bytes]
         rgba = Image.frombytes("RGBA", (W, H), chunk)
         frames.append(frame_on_backdrop(rgba).convert(
-            "P", palette=Image.ADAPTIVE, colors=96))
+            "P", palette=Image.ADAPTIVE, colors=72))
     out = os.path.join(ROOT, "docs", "preview.gif")
     frames[0].save(out, save_all=True, append_images=frames[1:],
                    duration=50, loop=0, optimize=True, disposal=2)
@@ -89,7 +89,7 @@ def make_banner():
     d.text((76, 180), "DesktopPet  ·  C++17 / Win32 原生  ·  零第三方依赖",
            font=sub_font, fill=(86, 104, 150))
 
-    pills = ["气泡台词", "托盘菜单", "Live2D 动态", "4 种互动", "挥手告别"]
+    pills = ["气泡台词", "托盘菜单", "生活小助手", "Live2D 动态", "4 种互动"]
     x, y = 76, 244
     for p in pills:
         tw = d.textlength(p, font=pill_font)

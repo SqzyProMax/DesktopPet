@@ -9,7 +9,7 @@
   <img alt="license" src="https://img.shields.io/badge/license-MIT-f2a65a?style=flat-square" />
 </p>
 
-一只住在 Windows 桌面上的蓝发女仆小可爱：**透明无边框、始终置顶、可拖到任意位置**，会呼吸眨眼、视线跟着鼠标走、被戳了会跳/摇头/转圈/冒爱心并冒出气泡台词，系统托盘有菜单，右键会挥手告别并缩小消失——全程不弹一个对话框。
+一只住在 Windows 桌面上的蓝发女仆小可爱：**透明无边框、始终置顶、可拖到任意位置**，会呼吸眨眼、视线跟着鼠标走、被戳了会跳/摇头/转圈/冒爱心并冒出气泡台词，还是你的**生活小助手**（喝水/久坐提醒、专注计时、时段问候），系统托盘有菜单，右键会挥手告别并缩小消失——全程不弹一个对话框。
 
 ![preview](docs/preview.gif)
 
@@ -20,12 +20,13 @@
 - **原生 Win32，零第三方依赖**：只用 Windows SDK 自带的 `user32` / `gdi32` / `gdiplus` / `shell32`，单个 exe 约 380 KB，内存占用极低
 - **真·透明窗口**：`WS_EX_LAYERED` + `UpdateLayeredWindow(AC_SRC_ALPHA)` + 预乘 Alpha 的 32 位 DIB 画布，边缘平滑不发黑
 - **始终置顶、不抢焦点**：`WS_EX_TOPMOST` + `WS_EX_TOOLWINDOW` + `WS_EX_NOACTIVATE`，不出现在任务栏，点击宠物不会打断你正在用的软件
-- **待机动画**：2.4 秒一轮呼吸起伏、约 3.7 秒眨一次眼；每 7~13 秒还会自己卖个萌
+- **顺滑的动作**：约 30 FPS 定时器 + 动作参数指数缓动过渡 + 缓动曲线（预蹲蓄力→腾空→落地回弹、缓入缓出转圈、带衰减的摇摆），打断动作也不会跳变；待机 2.6 秒一轮呼吸、约 3.7 秒眨眼并带轻微点头、每 8~15 秒自己卖个萌
 - **4 种点击互动**：单击随机播放「跳一下 / 摇头晃脑 / 原地转圈 / 头顶冒爱心」，双击固定给转圈或冒爱心的热烈反馈
 - **无弹窗的告别**：右键直接播放「挥手 + 小跳 → 转半圈缩小消失 → 飘着爱心说再见」，约 0.9 秒后自动退出
 - **气泡台词**：被戳、被拖动、待机卖萌、托盘点「说句话」时头顶都会冒出白色圆角气泡，台词表集中在 `include/PetPhrases.h`
 - **Live2D 风格动态立绘**：呼吸、眨眼点头、身体随拖动倾斜、视线与身体微微转向鼠标位置，单张立绘就有「活的」感觉；不引入闭源 Live2D SDK，`IPetRenderer` 接口保留给将来替换真正的 Live2D 引擎
-- **系统托盘菜单**：托盘图标左键点一下「说句话」，右键弹出菜单——暂停/继续动画、说句话、回到右下角、挥手告别并退出
+- **系统托盘菜单**：托盘图标左键点一下「说句话」，右键弹出菜单——暂停/继续动画、说句话、生活小助手（子菜单）、回到右下角、挥手告别并退出
+- **生活小助手**：启动时按时段问候；每 45 分钟提醒喝水、每 60 分钟提醒起身活动、可开启 25 分钟专注计时；提醒时用气泡台词 + 冒爱心动作呈现，安静不打扰
 - **换图即换装**：把喜欢的 PNG 丢进 `assets/pet.png` 即可，还支持 `idle_00.png…` 帧序列；白底图会自动抠底，替换文件**热重载**无需重启
 - **可扩展的事件接口**：`DesktopPet::setEventCallback(std::function<void(const PetEvent&)>)`，后续加气泡台词、音效、点击统计只需在 `main.cpp` 加几个 `case`
 - **一键部署**：`scripts/deploy.ps1` 自动复制到 `%LOCALAPPDATA%\DesktopPet` 并创建带图标的桌面快捷方式
@@ -58,7 +59,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Uninstal
 | 右键 | 说出拜拜台词 → 挥手告别 → 缩小消失，自动退出（没有任何弹窗） |
 | 移动鼠标 | 宠物的视线与身体会微微转向光标方向（Live2D 风格跟随） |
 | 托盘图标左键 | 随机说一句台词 |
-| 托盘图标右键 | 菜单：暂停/继续动画 · 说句话 · 回到右下角 · 挥手告别并退出 |
+| 托盘图标右键 | 菜单：暂停/继续动画 · 说句话 · **生活小助手**（喝水提醒 / 久坐提醒 / 专注 25 分钟） · 回到右下角 · 挥手告别并退出 |
 
 事件日志通过 `OutputDebugStringW` 输出，可用 Visual Studio「输出」窗口或 Sysinternals DebugView 查看。
 
@@ -83,19 +84,19 @@ DesktopPet/
 | 模块 | 文件 | 职责 | 依赖 |
 |---|---|---|---|
 | **入口装配** | `src/main.cpp` | 启动 GDI+ 守卫、优先选图片渲染器、注册交互事件回调（气泡台词、右键告别） | 全部 |
-| **核心状态机** | `include/DesktopPet.h` `src/DesktopPet.cpp` | 纯逻辑，不碰任何 Win32：状态切换、动作参数、随机互动、退出计时 | `PetTypes.h` `IPetRenderer.h` |
+| **核心状态机** | `include/DesktopPet.h` `src/DesktopPet.cpp` | 纯逻辑，不碰任何 Win32：状态切换、动作参数、平滑过渡、随机互动、退出计时、气泡计时 | `PetTypes.h` `IPetRenderer.h` |
 | **数据协议** | `include/PetTypes.h` | `PetState` / `EventType`（含 `IdleAction`）/ `PetFrame`（breath、squash、tilt、spin、scale、hearts、lookX/Y、bubble…） | 无 |
 | **渲染接口** | `include/IPetRenderer.h` | `drawFrame(Graphics&, PetFrame)` + `hitTest`，换渲染方式只实现它 | GDI+ |
 | **图片渲染器** | `include/ImagePetRenderer.h` `src/ImagePetRenderer.cpp` | 加载单图/帧序列、flood fill 抠底、裁剪缩放、套用帧变换、热重载、Alpha 命中 | GDI+ |
 | **矢量渲染器** | `include/VectorPetRenderer.h` `src/VectorPetRenderer.cpp` | 用 GDI+ 图形绘制的兜底小猫 | GDI+ |
 | **特效** | `include/PetEffects.h` | 头顶飘起的爱心、白色圆角气泡台词（画在画布坐标系，不随宠物旋转） | GDI+ |
 | **台词表** | `include/PetPhrases.h` | 日常台词、拖动台词表与随机挑选函数 | 无 |
-| **窗口平台层** | `include/Win32LayeredWindow.h` `src/Win32LayeredWindow.cpp` | `WS_EX_LAYERED` 透明置顶窗、50ms 定时器、`UpdateLayeredWindow`、拖动/点击/双击/右键、退出销毁、托盘图标与右键菜单、读取鼠标位置驱动视线 | `user32` `gdi32` `gdiplus` `shell32` |
+| **窗口平台层** | `include/Win32LayeredWindow.h` `src/Win32LayeredWindow.cpp` | `WS_EX_LAYERED` 透明置顶窗、约 30 FPS 定时器、`UpdateLayeredWindow`、拖动/点击/双击/右键、退出销毁、托盘图标与右键菜单、视线跟随、生活小助手计时 | `user32` `gdi32` `gdiplus` `shell32` |
 | **素材与图标** | `assets/pet.png` `resources/app.ico` `resources/DesktopPet.rc` | 宠物立绘（透明 PNG）、应用图标（7 种尺寸嵌进 exe） | — |
 | **部署与发布** | `scripts/deploy.ps1` `scripts/package.ps1` `.github/workflows/build.yml` | 桌面部署、便携 zip 打包、GitHub Actions 自动构建 | — |
 | **文档与预览** | `README.md` `docs/` `tools/` | 说明、演示 GIF/封面、离屏导帧与 GIF 生成脚本 | Pillow（仅生成文档图） |
 
-**一条点击的完整链路**：`Win32LayeredWindow` 收到 `WM_LBUTTONDOWN` → `DesktopPet::hitTest` 用 Alpha 掩码判断点到身体 → `beginDrag` + `SetCapture`；如果松开时位移 ≤ 5px → `tap()` 抽一个 `Reaction` → 定时器每 50ms 调 `tick()` 推进 `PetFrame` → 渲染器按 `PetFrame` 画到 32bpp PARGB 离屏画布 → `UpdateLayeredWindow` 提交整帧。
+**一条点击的完整链路**：`Win32LayeredWindow` 收到 `WM_LBUTTONDOWN` → `DesktopPet::hitTest` 用 Alpha 掩码判断点到身体 → `beginDrag` + `SetCapture`；如果松开时位移 ≤ 5px → `tap()` 抽一个 `Reaction` → 定时器每 33ms 调 `tick()` 推进 `PetFrame` → 渲染器按 `PetFrame` 画到 32bpp PARGB 离屏画布 → `UpdateLayeredWindow` 提交整帧。
 
 ## 🏗️ 架构
 
@@ -108,7 +109,7 @@ DesktopPet/
           ┌──────────────────────▼──────────────────────┐
           │            Win32LayeredWindow               │  ← 平台层（只跟 Win32 打交道）
           │  WS_EX_LAYERED / TOPMOST / NOACTIVATE        │
-          │  SetTimer(50ms) · UpdateLayeredWindow        │
+          │  SetTimer(33ms) · UpdateLayeredWindow        │
           │  WM_LBUTTONDOWN/MOUSEMOVE/UP · RBUTTONUP     │
           └───────┬──────────────────────────────┬──────┘
                   │ tick() / 输入事件            │ drawFrame(Graphics&, frame)
@@ -223,13 +224,29 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version
 
 本项目为独立实现，未复制上述项目的源码或美术资源；仅借鉴了产品思路。
 
+## 🧋 生活小助手
+
+不用装任何额外软件，桌宠顺便帮你记着几件小事，所有提醒都只通过**气泡台词 + 冒爱心动作**出现，不弹任何通知窗口：
+
+| 功能 | 默认 | 说明 |
+|---|---|---|
+| 时段问候 | 启动时说一句 | 早安 / 上午好 / 记得吃午饭 / 下午茶时间 / 晚上好 / 夜深了早点休息 |
+| 喝水提醒 | 开启，每 45 分钟 | 说一句「主人，该喝口水啦～」并开心地冒爱心 |
+| 久坐提醒 | 开启，每 60 分钟 | 提醒你起身活动、看看远处 |
+| 专注计时 | 按需开启，25 分钟 | 托盘菜单开启后开始专注，结束时提醒休息；可随时停止 |
+
+- 开关入口：**托盘图标右键 → 生活小助手**
+- 自定义间隔：改 `src/Win32LayeredWindow.cpp` 顶部的 `kWaterIntervalMs` / `kSitIntervalMs` / `kFocusMs`
+- 自定义提醒台词：改 `include/PetPhrases.h` 的 `pickWaterPhrase` / `pickSitPhrase` / `greetingForHour`
+- 即使选择「暂停动画」，生活小助手的计时和提醒依然有效
+
 ## 💬 气泡台词与 Live2D 动态立绘
 
 **换台词**：打开 `include/PetPhrases.h`，改 `kLines` 数组即可；想调每句的显示时长，改 `main.cpp` 里 `say(..., 毫秒)` 的第二个参数。台词用 GDI+ 以系统「微软雅黑 UI」字体画在白色圆角气泡里，气泡尾巴自动指向宠物头顶。
 
 **Live2D 风格动态立绘**：官方 Live2D Cubism SDK 是闭源且需要授权的，不适合这个零依赖项目，所以这里用「单图程序化绑定」实现类似效果：
 
-- 窗口层每 50ms 读取一次鼠标位置，经 `DesktopPet::setLook()` 平滑成 `PetFrame::lookX/lookY`（-1..1）
+- 窗口层每约 33ms 读取一次鼠标位置，经 `DesktopPet::setLook()` 平滑成 `PetFrame::lookX/lookY`（-1..1）
 - 渲染器据此让立绘轻微平移（±5px）、倾斜（±4°），眨眼时叠一点下压「点头」
 - 配合原有的呼吸起伏、拖动倾斜、转圈、爱心与气泡，单张静态立绘也会显得很灵动
 
@@ -248,7 +265,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version
 ## ⚠️ 已知限制
 
 - 透明矩形区域虽不响应宠物拖动（按 Alpha 判定），但窗口仍会接收鼠标消息，不能自动穿透到底层桌面图标；若要穿透，可在鼠标离开身体时临时加上 `WS_EX_TRANSPARENT`
-- 初始位置按主显示器 `SM_CXSCREEN` / `SM_CYSCREEN` 计算，暂未做多显示器与高 DPI 缩放适配（画布固定 260×240 像素：下方是宠物，顶部约 70px 留给气泡台词）
+- 初始位置按主显示器 `SM_CXSCREEN` / `SM_CYSCREEN` 计算，暂未做多显示器与高 DPI 缩放适配（画布固定 340×320 像素：下方约 165px 是宠物，顶部约 100px 留给气泡台词）
 - 双击会先收到一次单击，因此双击前会先触发一次 `Tap` 再触发 `DoubleTap`；视觉上会先随机动作再切到转圈/爱心
 - 背景抠除按「四角同色」判断，复杂的透明渐变背景或照片类图片建议自己先抠好透明 PNG
 - Live2D 风格效果是对单张图的整体变换（平移/倾斜/缩放/点头），不是 Live2D 的网格变形与物理摇摆；需要真 Live2D 请按上文说明通过 `IPetRenderer` 接入 Cubism SDK

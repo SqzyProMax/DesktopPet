@@ -13,6 +13,9 @@ namespace {
 const wchar_t* kClassName = L"DesktopPetLayeredWindowClass";
 constexpr wchar_t kTrayTip[] = L"小女仆桌宠";
 constexpr UINT kTrayIconId = 1;
+constexpr uint64_t kWaterIntervalMs = 45ull * 60ull * 1000ull;  // 喝水提醒间隔
+constexpr uint64_t kSitIntervalMs = 60ull * 60ull * 1000ull;    // 久坐提醒间隔
+constexpr uint64_t kFocusMs = 25ull * 60ull * 1000ull;          // 专注计时 25 分钟
 
 float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -178,6 +181,13 @@ bool Win32LayeredWindow::create(int x, int y) {
     SetTimer(hwnd_, kTimerId, DesktopPet::kTickMs, nullptr);
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     addTrayIcon();
+
+    // 生活小助手：设置首次提醒时间，并按当前时段打个招呼
+    const uint64_t now = GetTickCount64();
+    nextWaterMs_ = now + kWaterIntervalMs;
+    nextSitMs_ = now + kSitIntervalMs;
+    greetOnStart();
+    render();
     return true;
 }
 
@@ -211,7 +221,7 @@ void Win32LayeredWindow::removeTrayIcon() {
 void Win32LayeredWindow::moveToHome() {
     const int sw = GetSystemMetrics(SM_CXSCREEN);
     const int sh = GetSystemMetrics(SM_CYSCREEN);
-    pos_ = {sw - DesktopPet::kWidth - 40, sh - DesktopPet::kHeight - 100};
+    pos_ = {sw - DesktopPet::kWidth - 36, sh - DesktopPet::kHeight - 72};
 }
 
 void Win32LayeredWindow::updateLookAtCursor() {
@@ -224,6 +234,33 @@ void Win32LayeredWindow::updateLookAtCursor() {
                   clampf((static_cast<float>(cur.y) - cy) / kRange, -1.0f, 1.0f)});
 }
 
+void Win32LayeredWindow::greetOnStart() {
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    pet_.say(greetingForHour(static_cast<int>(st.wHour)), 4200);
+}
+
+void Win32LayeredWindow::updateAssistant(uint64_t nowMs) {
+    if (waterReminderOn_ && nextWaterMs_ != 0 && nowMs >= nextWaterMs_) {
+        nextWaterMs_ = nowMs + kWaterIntervalMs;
+        pet_.playCheer();
+        pet_.say(pickWaterPhrase(assistantSeed_++), 3400);
+        render();
+    }
+    if (sitReminderOn_ && nextSitMs_ != 0 && nowMs >= nextSitMs_) {
+        nextSitMs_ = nowMs + kSitIntervalMs;
+        pet_.playCheer();
+        pet_.say(pickSitPhrase(assistantSeed_++), 3600);
+        render();
+    }
+    if (focusEndMs_ != 0 && nowMs >= focusEndMs_) {
+        focusEndMs_ = 0;
+        pet_.playCheer();
+        pet_.say(L"专注结束啦，休息一下吧～", 3800);
+        render();
+    }
+}
+
 void Win32LayeredWindow::showTrayMenu() {
     if (!hwnd_) return;
     HMENU menu = CreatePopupMenu();
@@ -232,6 +269,24 @@ void Win32LayeredWindow::showTrayMenu() {
     AppendMenuW(menu, MF_STRING, kMenuPause,
                 paused_ ? L"继续动画" : L"暂停动画");
     AppendMenuW(menu, MF_STRING, kMenuSay, L"说句话");
+
+    HMENU assistant = CreatePopupMenu();
+    if (assistant) {
+        AppendMenuW(assistant,
+                    MF_STRING | (waterReminderOn_ ? MF_CHECKED : 0u),
+                    kMenuWater, L"喝水提醒（每 45 分钟）");
+        AppendMenuW(assistant,
+                    MF_STRING | (sitReminderOn_ ? MF_CHECKED : 0u),
+                    kMenuSit, L"久坐提醒（每 60 分钟）");
+        AppendMenuW(assistant, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(assistant,
+                    MF_STRING | (focusEndMs_ != 0 ? MF_CHECKED : 0u),
+                    kMenuFocus,
+                    focusEndMs_ != 0 ? L"停止专注计时" : L"开始专注 25 分钟");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(assistant),
+                    L"生活小助手");
+    }
+
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuHome, L"回到右下角");
     AppendMenuW(menu, MF_STRING, kMenuExit, L"挥手告别并退出");
@@ -267,6 +322,43 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
             moveToHome();
             render();
             break;
+
+        case kMenuWater: {
+            waterReminderOn_ = !waterReminderOn_;
+            if (waterReminderOn_) {
+                nextWaterMs_ = GetTickCount64() + kWaterIntervalMs;
+                pet_.say(L"喝水提醒已开启，我会按时提醒你的～", 2400);
+            } else {
+                pet_.say(L"喝水提醒已关闭～", 1800);
+            }
+            render();
+            break;
+        }
+
+        case kMenuSit: {
+            sitReminderOn_ = !sitReminderOn_;
+            if (sitReminderOn_) {
+                nextSitMs_ = GetTickCount64() + kSitIntervalMs;
+                pet_.say(L"久坐提醒已开启，起来动一动哦～", 2400);
+            } else {
+                pet_.say(L"久坐提醒已关闭～", 1800);
+            }
+            render();
+            break;
+        }
+
+        case kMenuFocus: {
+            if (focusEndMs_ == 0) {
+                focusEndMs_ = GetTickCount64() + kFocusMs;
+                pet_.playCheer();
+                pet_.say(L"开始专注 25 分钟，我陪着你～", 2600);
+            } else {
+                focusEndMs_ = 0;
+                pet_.say(L"专注计时已停止～", 2000);
+            }
+            render();
+            break;
+        }
 
         case kMenuExit:
             paused_ = false;
@@ -381,6 +473,7 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
     switch (msg) {
         case WM_TIMER: {
             if (wp == kTimerId) {
+                updateAssistant(GetTickCount64());  // 生活小助手（暂停动画时也会提醒）
                 if (paused_) return 0;  // 托盘菜单选择「暂停动画」时画面定格
                 updateLookAtCursor();   // 让宠物视线/身体微微朝向鼠标
                 pet_.tick();

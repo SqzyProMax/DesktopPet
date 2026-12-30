@@ -22,7 +22,7 @@ inline void drawHeartsOverlay(Gdiplus::Graphics& g, const PetFrame& frame,
 
     constexpr float kPi = 3.14159265358979323846f;
     const float baseX = canvasW * 0.5f;
-    const float baseY = canvasH - 94.0f;
+    const float baseY = canvasH - 138.0f;
 
     const Gdiplus::SmoothingMode oldMode = g.GetSmoothingMode();
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -97,7 +97,7 @@ inline void drawSpeechBubble(Gdiplus::Graphics& g, const PetFrame& frame,
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAlias);
 
-    Gdiplus::Font font(pickCjkFontFamily(), 12.5f, Gdiplus::FontStyleRegular,
+    Gdiplus::Font font(pickCjkFontFamily(), 14.0f, Gdiplus::FontStyleRegular,
                        Gdiplus::UnitPixel);
     const INT textLen = static_cast<INT>(std::wcslen(frame.bubbleText));
 
@@ -105,14 +105,14 @@ inline void drawSpeechBubble(Gdiplus::Graphics& g, const PetFrame& frame,
     g.MeasureString(frame.bubbleText, textLen, &font,
                     Gdiplus::PointF(0.0f, 0.0f), &bound);
 
-    constexpr float kPadX = 11.0f;
-    constexpr float kPadY = 6.0f;
+    constexpr float kPadX = 13.0f;
+    constexpr float kPadY = 7.0f;
     const float maxW = canvasW - 14.0f;
-    const float bubbleW = std::min(std::max(bound.Width + kPadX * 2.0f, 52.0f), maxW);
-    const float bubbleH = std::max(bound.Height + kPadY * 2.0f, 30.0f);
+    const float bubbleW = std::min(std::max(bound.Width + kPadX * 2.0f, 58.0f), maxW);
+    const float bubbleH = std::max(bound.Height + kPadY * 2.0f, 34.0f);
 
     const float cx = canvasW * 0.5f;
-    const float bottom = canvasH - 170.0f;  // 气泡底边（尾巴根部）
+    const float bottom = canvasH - 224.0f;  // 气泡底边（尾巴根部）
     const float left = cx - bubbleW * 0.5f;
     const float top = bottom - bubbleH;
 

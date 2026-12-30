@@ -46,4 +46,35 @@ inline const wchar_t* pickDragEndPhrase(uint32_t seed) {
     return kLines[seed % kCount];
 }
 
+// —— 生活小助手提醒台词 ——
+inline const wchar_t* pickWaterPhrase(uint32_t seed) {
+    static const wchar_t* const kLines[] = {
+        L"主人，该喝口水啦～",
+        L"记得补充水分哦！",
+        L"喝一口水，元气满满～"
+    };
+    constexpr size_t kCount = sizeof(kLines) / sizeof(kLines[0]);
+    return kLines[seed % kCount];
+}
+
+inline const wchar_t* pickSitPhrase(uint32_t seed) {
+    static const wchar_t* const kLines[] = {
+        L"坐太久啦，起来活动一下吧～",
+        L"伸个懒腰，看看远处吧！",
+        L"站起来走两步嘛～"
+    };
+    constexpr size_t kCount = sizeof(kLines) / sizeof(kLines[0]);
+    return kLines[seed % kCount];
+}
+
+// 按小时给一句时段的问候（range: 0..23）
+inline const wchar_t* greetingForHour(int hour) {
+    if (hour >= 5 && hour < 9) return L"早安主人～今天也要元气满满！";
+    if (hour >= 9 && hour < 12) return L"上午好呀，主人加油～";
+    if (hour >= 12 && hour < 14) return L"中午啦，记得好好吃饭哦～";
+    if (hour >= 14 && hour < 18) return L"下午好～要喝杯下午茶吗？";
+    if (hour >= 18 && hour < 23) return L"晚上好呀，辛苦一天啦～";
+    return L"夜深了，早点休息哦～";
+}
+
 }  // namespace pet
