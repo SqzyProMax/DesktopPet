@@ -1288,6 +1288,11 @@ void renderQuickPanel(Gdiplus::Graphics& g, int& outWidth, int& outHeight,
                       const PanelModel& m, std::vector<PanelHit>& outHits) {
     outHits.clear();
     const float scale = uiScale();
+    // 重要：本函数会被同一个 Graphics（面板的持久画布）反复调用。
+    // 先把调用前的状态存起来，并从单位变换开始，结束时恢复，
+    // 否则 ScaleTransform 会随每次重绘不断累积（1.5^n 倍放大）。
+    const Gdiplus::GraphicsState outerState = g.Save();
+    g.ResetTransform();
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
     g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
@@ -1367,6 +1372,7 @@ void renderQuickPanel(Gdiplus::Graphics& g, int& outWidth, int& outHeight,
         h.w *= scale;
         h.h *= scale;
     }
+    g.Restore(outerState);
 }
 
 }  // namespace pet

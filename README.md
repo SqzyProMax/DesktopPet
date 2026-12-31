@@ -73,6 +73,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Uninstal
 
 ![panel](docs/panel.png)
 
+实机截图（150% DPI 缩放、PrintWindow 直接抓取运行中的面板）：
+
+![screenshot](docs/screenshot.png)
+
 面板是独立的 `WS_EX_NOACTIVATE` 圆角分层窗口：深靛蓝侧栏 + 右侧内容区，五个页面切换时**底边固定**、不会上下跳动。面板以 560px 设计宽度绘制并按系统 DPI 放大（150% 屏幕上为 882px 物理宽度）；点击有按下态与涟漪，打开时淡入上滑，全程原生像素渲染。
 
 | 页面 | 内容 |
