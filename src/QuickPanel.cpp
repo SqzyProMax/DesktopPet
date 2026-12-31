@@ -829,8 +829,7 @@ void QuickPanel::launchWeChat() {
         ok = reinterpret_cast<INT_PTR>(r) > 32;
     }
     if (ok) {
-        hide();
-        petSay(L"微信已启动", 2200);
+        petSay(L"微信已启动", 2200);  // 面板常驻，不随启动程序收起
     } else {
         petSay(L"没找到微信，请确认一下安装位置", 2800);
     }
@@ -842,8 +841,7 @@ void QuickPanel::openTasksInNotepad() {
     const std::wstring cmd = L"\"" + path + L"\"";
     ShellExecuteW(nullptr, L"open", L"notepad.exe", cmd.c_str(), nullptr,
                   SW_SHOWNORMAL);
-    hide();
-    petSay(L"已打开任务清单，保存后重新打开面板即可同步", 2800);
+    petSay(L"已打开任务清单，保存后会自动同步", 2800);
 }
 
 bool QuickPanel::shellOpen(const std::wstring& target, const std::wstring& args) {
@@ -856,7 +854,6 @@ bool QuickPanel::shellOpen(const std::wstring& target, const std::wstring& args)
 void QuickPanel::launchSimple(const std::wstring& target, const std::wstring& args,
                               const wchar_t* okMsg) {
     if (shellOpen(target, args)) {
-        hide();
         petSay(okMsg, 2200);
     } else {
         petSay(L"启动失败，系统里可能没有这个程序", 2600);
@@ -865,7 +862,6 @@ void QuickPanel::launchSimple(const std::wstring& target, const std::wstring& ar
 
 void QuickPanel::openUrl(const std::wstring& url) {
     if (shellOpen(url)) {
-        hide();
         petSay(L"已在浏览器中打开", 2200);
     } else {
         petSay(L"没能打开浏览器，检查一下默认浏览器设置吧", 2800);
@@ -894,17 +890,14 @@ void QuickPanel::executeTaskAction(int action, const std::wstring& text) {
         case kTaskActionWater:
             petCheer();
             petSay(L"该喝水啦，起身喝两口温水吧", 3200);
-            hide();  // 收起面板，让桌宠的气泡露出来
             break;
         case kTaskActionBreak:
             host_->setQuickReminder(5);
             petSay(L"好，5 分钟后提醒你起身活动一下", 2800);
-            hide();
             break;
         case kTaskActionSleep:
             host_->setQuickReminder(30);
             petSay(L"好，30 分钟后提醒你准备休息", 2800);
-            hide();
             break;
         case kTaskActionFocus:
             view_ = PanelView::Focus;
@@ -1042,6 +1035,9 @@ void QuickPanel::handleClick(int id) {
     }
 
     switch (id) {
+        case kPanelClose:
+            hide();  // 只有这里或退出程序才能收起常驻面板
+            return;
         case kPanelEditTasks:
             openTasksInNotepad();
             return;
@@ -1127,8 +1123,7 @@ void QuickPanel::handleClick(int id) {
     if (id >= kPanelToolBase) {
         bool stayOpen = false;
         launchTool(id - kPanelToolBase, stayOpen);
-        if (stayOpen) paint();
-        else hide();
+        paint();  // 面板常驻，启动工具后不收起
     }
 }
 
@@ -1182,24 +1177,7 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
 
-                // 不抢焦点，所以用全局状态判断「点空白 / 按 Esc」收起（约每 120ms 检查一次）
-                if (tickCount_ % 3 == 0) {
-                    if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) {
-                        hide();
-                        return 0;
-                    }
-                    if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) {
-                        POINT cur{};
-                        GetCursorPos(&cur);
-                        RECT rc{};
-                        GetWindowRect(hwnd, &rc);
-                        if (!PtInRect(&rc, cur)) {
-                            hide();
-                            return 0;
-                        }
-                    }
-                }
-
+                // 面板常驻桌面：不再因按 Esc / 点击外部 / 鼠标离开而自动收起（只有右上角 × 或退出程序才收起）
                 // 动画推进：入场淡入 / 点击涟漪
                 const bool wasAnimating = openAnimating_ || rippleActive_;
                 if (openAnimating_ && now - openAnimStartMs_ >= kPanelOpenAnimMs) {
@@ -1326,11 +1304,8 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
 
         case WM_KEYDOWN:
-            if (wp == VK_ESCAPE) {
-                hide();
-                return 0;
-            }
-            break;
+            // 面板常驻：Esc 不再收起（收起请点右上角 ×）
+            return 0;
 
         case WM_ERASEBKGND:
             return 1;

@@ -346,8 +346,7 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
             break;
 
         case kMenuHome:
-            if (panel_) panel_->hide();
-            moveToHome();
+            moveToHome();  // 面板独立常驻，不随桌宠归位而收起
             render();
             break;
 
@@ -559,14 +558,7 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             const float ly = static_cast<float>(yOf(lp)) / sc;
             if (!pet_.hitTest(lx, ly)) return 0;
 
-            // 面板开着时点桌宠：先收起，松开鼠标后不再把它弹回来
-            if (panel_ && panel_->visible()) {
-                panel_->hide();
-                panelToggledOff_ = true;
-            } else {
-                panelToggledOff_ = false;
-            }
-
+            // 面板打开后常驻桌面，拖动 / 点击桌宠都不会影响它（两者互相独立）
             dragging_ = true;
             downScreen_ = {xOf(lp) + pos_.x, yOf(lp) + pos_.y};
             downWindow_ = pos_;
@@ -616,18 +608,12 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             const bool moved = std::abs(curX - downScreen_.x) > kDragThreshold ||
                                std::abs(curY - downScreen_.y) > kDragThreshold;
             if (!moved) {
-                // 没拖动就判定为单击：弹出 / 收起快捷助手面板
-                if (panelToggledOff_) {
-                    panelToggledOff_ = false;
-                } else if (panel_) {
-                    if (panel_->visible()) {
-                        panel_->hide();
-                    } else {
-                        panel_->showNear(pos_.x, pos_.y);
-                    }
+                // 没拖动就判定为单击：只负责「打开」面板；面板打开后会一直留在桌面，
+                // 不因点击桌宠而收起（收起请点面板右上角 × 或退出程序）
+                if (panel_ && !panel_->visible()) {
+                    panel_->showNear(pos_.x, pos_.y);
                 }
             }
-            panelToggledOff_ = false;
             render();
             return 0;
         }

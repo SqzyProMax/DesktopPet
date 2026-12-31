@@ -78,7 +78,9 @@ enum PanelHitId {
     kPanelQuickNotepad = 62,
     kPanelQuickCalc = 63,
 
-    kPanelToolBase = 70       // 70 + 工具序号（快捷工具页）
+    kPanelToolBase = 70,      // 70 + 工具序号（快捷工具页）
+
+    kPanelClose = 90          // 右上角「收起面板」按钮（只有它和退出程序能收起面板）
 };
 
 // 图标种类（面板自绘线性图标）

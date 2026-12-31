@@ -673,7 +673,8 @@ void pageTheme(PanelView view, Gdiplus::Color& a, Gdiplus::Color& b, const wchar
     }
 }
 
-void drawHeader(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float cardY) {
+void drawHeader(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float cardY,
+                std::vector<PanelHit>& hits) {
     const float x = cardX + kContentX;
     const float cy = cardY + 32.0f;
     const float subY = cardY + 56.0f;
@@ -714,6 +715,27 @@ void drawHeader(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float ca
     fillRoundGradient(g, x, cy - 11.0f, 4.0f, 22.0f, 2.0f, ta, tb, false);
     text(g, title, x + 13.0f, cy, 20.0f, kInk, true, 0, true);
     text(g, sub, x + 13.0f, subY, 12.5f, kInkSub, false, 0, true);
+
+    // 右上角「收起面板」按钮：圆形淡色底，悬停加深。面板打开后会一直留在桌面，只有点这里才收起
+    {
+        const float bx = cardX + kCardW - 42.0f;
+        const float by = cardY + 18.0f;
+        const bool hover = m.hoverId == kPanelClose;
+        const bool press = m.pressId == kPanelClose;
+        if (hover || press) {
+            Gdiplus::SolidBrush bg(press ? rgba(255, 226, 232, 240) : rgba(255, 241, 245, 249));
+            g.FillEllipse(&bg, bx, by, 28.0f, 28.0f);
+        }
+        const Gdiplus::Color fg = hover ? kInk : kInkSub;
+        Gdiplus::Pen pen(fg, 1.8f);
+        pen.SetStartCap(Gdiplus::LineCapRound);
+        pen.SetEndCap(Gdiplus::LineCapRound);
+        const float cx = bx + 14.0f;
+        const float cyy = by + 14.0f;
+        g.DrawLine(&pen, cx - 5.0f, cyy - 5.0f, cx + 5.0f, cyy + 5.0f);
+        g.DrawLine(&pen, cx + 5.0f, cyy - 5.0f, cx - 5.0f, cyy + 5.0f);
+        pushHit(hits, kPanelClose, bx, by, 28.0f, 28.0f);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1342,7 +1364,7 @@ void renderQuickPanel(Gdiplus::Graphics& g, int& outWidth, int& outHeight,
     }
 
     drawSidebar(g, m, cardX, cardY, cardH, outHits);
-    drawHeader(g, m, cardX, cardY);
+    drawHeader(g, m, cardX, cardY, outHits);
 
     switch (m.view) {
         case PanelView::Overview:

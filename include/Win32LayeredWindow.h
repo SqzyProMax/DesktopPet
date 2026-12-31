@@ -86,7 +86,6 @@ private:
     NOTIFYICONDATAW nid_{};
     bool trayAdded_ = false;
     bool paused_ = false;
-    bool panelToggledOff_ = false;
     uint32_t phraseSeed_ = 0;
 
     // 生活小助手状态
