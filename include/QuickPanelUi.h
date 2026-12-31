@@ -14,13 +14,15 @@
 
 namespace pet {
 
-// 助手面板的五个页面（左侧导航栏切换）
+// 助手面板的页面（左侧导航栏切换）
 enum class PanelView {
-    Overview,  // 概览：数据卡 + 今日待办 + 快捷入口
+    Overview,  // 概览：数据卡 + 倒计时 + 今日待办 + 快捷入口
     Tasks,     // 今日任务：每条任务都能「去做」直达对应工具
-    Focus,     // 专注与提醒：番茄计时、喝水/久坐开关、临时提醒
+    Focus,     // 专注与提醒：番茄计时、喝水/久坐开关、习惯打卡
     Word,      // 每日一词
-    Tools      // 快捷工具：常用程序一键启动
+    Tools,     // 快捷工具：常用程序一键启动
+    Chat,      // AI 聊天：快捷短语 + 自由输入
+    Settings   // 插件与设置：插件启停、AI 配置、版本信息
 };
 
 // 任务的「去做」动作类型（写在 tasks.txt 行尾，如：背 10 个单词 |word）
@@ -50,6 +52,8 @@ enum PanelHitId {
     kPanelNavFocus = 3,
     kPanelNavWord = 4,
     kPanelNavTools = 5,
+    kPanelNavChat = 6,
+    kPanelNavSettings = 7,
 
     kPanelStatTasks = 10,   // 概览：待办统计卡 -> 任务页
     kPanelStatFocus = 11,   // 概览：专注统计卡 -> 专注页
@@ -80,6 +84,13 @@ enum PanelHitId {
 
     kPanelToolBase = 70,      // 70 + 工具序号（快捷工具页）
 
+    kPanelPluginBase = 100,   // 100 + 插件序号：设置页插件启停开关
+    kPanelAiConfig = 110,     // 设置页：配置 AI（API 地址/Key/模型）
+    kPanelChatSend = 120,     // 聊天页：自由输入按钮
+    kPanelChatPhraseBase = 130,  // 130 + 短语序号：聊天页快捷短语
+    kPanelHabitBase = 140,    // 140 + 习惯序号：今日打卡（喝水/专注/早睡）
+    kPanelShot = 150,         // 快捷工具页：快捷截图
+
     kPanelClose = 90          // 右上角「收起面板」按钮（只有它和退出程序能收起面板）
 };
 
@@ -108,7 +119,9 @@ enum PanelIcon {
     kIconCheck,
     kIconClock,
     kIconSearch,
-    kIconPlus
+    kIconPlus,
+    kIconCamera,
+    kIconBattery
 };
 
 struct PanelToolDef {
@@ -116,7 +129,7 @@ struct PanelToolDef {
     int icon;
 };
 
-// 快捷工具页的 12 个入口（索引 0..11，最后两个为内置页面跳转）
+// 快捷工具页的 13 个入口（索引 0..12，含内置页面跳转与截图）
 inline const PanelToolDef* panelTools(size_t& count) {
     static const PanelToolDef kTools[] = {
         {L"微信", kIconChat},
@@ -130,7 +143,8 @@ inline const PanelToolDef* panelTools(size_t& count) {
         {L"画图", kIconPalette},
         {L"回收站", kIconBin},
         {L"开始专注", kIconTimer},
-        {L"每日一词", kIconBook}
+        {L"每日一词", kIconBook},
+        {L"快捷截图", kIconCamera}
     };
     count = sizeof(kTools) / sizeof(kTools[0]);
     return kTools;
@@ -170,6 +184,36 @@ struct PanelModel {
     int memPercent = 0;   // 系统内存占用百分比
     int diskFreeGB = 0;   // C 盘可用空间
     int diskTotalGB = 0;  // C 盘总容量
+
+    // ---- 插件注入的数据 ----
+    int cpuPercent = 0;           // CPU 占用（系统监控插件）
+    int batteryPercent = -1;      // 电量百分比；-1 = 无电池
+    bool batteryCharging = false;
+    std::wstring countdownLine;   // 「⏳ 距离元旦还有 1 天」（节日倒计时插件）
+
+    // 习惯打卡（习惯打卡插件）
+    bool habitDone[3] = {false, false, false};
+    int habitStreak = 0;
+
+    // 设置页的插件列表（由 PluginHost 填充）
+    struct PluginRow {
+        int icon = 0;
+        std::wstring name;
+        std::wstring desc;
+        bool enabled = false;
+        bool builtin = true;
+    };
+    std::vector<PluginRow> plugins;
+    std::wstring versionLine = L"v3.2 · 插件版";
+
+    // AI 聊天页
+    struct ChatMsg {
+        bool mine = false;   // true = 用户发的，右对齐
+        std::wstring text;
+    };
+    std::vector<ChatMsg> chat;
+    bool aiConfigured = false;
+    bool aiBusy = false;
 };
 
 struct PanelHit {

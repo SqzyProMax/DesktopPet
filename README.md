@@ -346,6 +346,34 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version
 - Live2D 风格效果是对单张图的整体变换（平移/倾斜/缩放/点头），不是 Live2D 的网格变形与物理摇摆；需要真 Live2D 请按上文说明通过 `IPetRenderer` 接入 Cubism SDK
 - 托盘图标可能被 Windows 收进右下角的「显示隐藏的图标」折叠区，拖出来即可常驻显示
 
+## 🧩 插件系统（v3.2 新增）
+
+所有扩展功能都以插件形式实现，可在面板「插件设置」页里随勾随关，启停状态持久化在 `%LOCALAPPDATA%\DesktopPet\plugins_state.txt`。
+
+### 内置插件（7 个）
+
+| 插件 | 功能 | 默认 |
+|---|---|---|
+| 键盘反应 | 打字时桌宠跟着敲键盘，偶尔点评手速（低级键盘钩子） | 关 |
+| 自由走动 | 待机时在桌面上散步、坐下休息（Shimeji 式） | 关 |
+| 剪贴板感知 | 复制英文自动翻译成气泡（配合 AI 聊天使用） | 关 |
+| AI 聊天 | 接入 OpenAI 兼容 API（智谱 GLM / DeepSeek 等），面板聊天页对话 | 关 |
+| 节日倒计时 | 概览页显示最近节日倒计时 | 开 |
+| 习惯打卡 | 每日喝水/专注/早睡打卡，攒连续天数 | 关 |
+| 系统监控 | 侧栏实时显示 CPU / 内存 / 电量 | 开 |
+
+AI 聊天配置：在聊天页点「连接 AI」，填入 API 地址、Key 与模型名（如 `glm-4-flash`），保存在 `ai_config.txt`，推荐用有免费额度的模型。
+
+### 第三方 DLL 插件
+
+程序启动时自动扫描安装目录下的 `plugins/*.dll`。写一个自己的插件只需三步：
+
+1. 包含 `include/plugin_sdk.h`，实现 `petplugin_def()` 导出函数，填好 `PetPluginDefV1`（id/name/desc 与 on_enable / on_tick / on_disable 回调）
+2. 编译成 DLL 丢进 `plugins/` 文件夹
+3. 重启程序，在「插件设置」页开启
+
+完整示例见 `plugins/ExamplePlugin.cpp`（一只会自己散步、随机说话的影子桌宠）。SDK 走 C ABI + 版本号，主程序升级不破坏旧插件。
+
 ## 📄 许可证
 
 代码以 [MIT License](LICENSE) 开源。角色立绘 `assets/pet.png` 由项目作者提供，发布时请确认素材授权。

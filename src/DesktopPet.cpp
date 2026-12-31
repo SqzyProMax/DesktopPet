@@ -68,6 +68,11 @@ void DesktopPet::startReaction(Reaction reaction) {
 void DesktopPet::tick() {
     elapsedMs_ += kTickMs;
 
+    // 外部脉冲衰减（键盘节拍 / 走路弹跳）
+    if (pulseMs_ > 0) {
+        pulseMs_ = pulseMs_ > kTickMs ? pulseMs_ - kTickMs : 0;
+    }
+
     // 气泡计时
     if (bubbleActive_) {
         bubbleMs_ += kTickMs;
@@ -170,6 +175,14 @@ void DesktopPet::playCheer() {
     if (state_ == PetState::Exiting) return;
     startReaction(Reaction::Hearts);
     computeFrame();
+}
+
+void DesktopPet::nudgeTyping() {
+    pulseMs_ = 140;
+}
+
+void DesktopPet::nudgeStep() {
+    pulseMs_ = 120;
 }
 
 void DesktopPet::requestExit() {
@@ -347,6 +360,12 @@ void DesktopPet::computeFrame() {
     frame_.bubbleText = target.bubbleText;
     frame_.bubbleAlpha = target.bubbleAlpha;
     frame_.bubbleScale = target.bubbleScale;
+
+    // 外部脉冲叠加：squash 先压一下再回弹（半正弦），打字/走路时产生节奏感
+    if (pulseMs_ > 0 && state_ != PetState::Exiting) {
+        const float p = static_cast<float>(pulseMs_) / 140.0f;  // 1 -> 0
+        frame_.squash -= 0.10f * std::sin(p * kPi);
+    }
 }
 
 }  // namespace pet

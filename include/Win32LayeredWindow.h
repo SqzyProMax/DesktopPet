@@ -17,6 +17,7 @@
 namespace pet {
 
 class QuickPanel;
+class PluginHost;
 
 // GDI+ 生命周期守卫：必须在任何 Gdiplus::Bitmap / Graphics 之前构造、
 // 并在它们全部析构之后再析构。WinMain 里把它放在第一行即可。
@@ -43,6 +44,19 @@ public:
     bool create(int x, int y);
     int run();
     const std::wstring& lastError() const { return lastError_; }
+
+    // ---- 插件宿主能力（PluginHost / 内置插件使用） ----
+    PluginHost* plugins() { return plugins_.get(); }
+    static constexpr UINT aiDoneMsg() { return kAppMsgAiDone; }
+    HWND windowHandle() const { return hwnd_; }
+    void pluginSay(const std::wstring& text, uint32_t durationMs = 2600);
+    void pluginCheer();
+    // 平移桌宠窗口，自动 clamp 在虚拟桌面内；被拖动中返回 false
+    bool pluginMovePetBy(int dx, int dy);
+    int petWindowX() const { return pos_.x; }
+    int petWindowY() const { return pos_.y; }
+    // 全屏截图存到桌面（截图瞬间会短暂隐藏桌宠与面板）
+    void takeScreenshot();
 
 private:
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -98,9 +112,11 @@ private:
     uint32_t assistantSeed_ = 0;
 
     std::unique_ptr<QuickPanel> panel_;
+    std::unique_ptr<PluginHost> plugins_;
 
     static constexpr UINT kTimerId = 1;
     static constexpr UINT kTrayMsg = WM_APP + 1;
+    static constexpr UINT kAppMsgAiDone = WM_APP + 3;  // lp = new std::wstring, wp = 来源(0聊天/1剪贴板)
     static constexpr int kDragThreshold = 5;
 
     static constexpr UINT kMenuPause = 1001;
@@ -110,6 +126,8 @@ private:
     static constexpr UINT kMenuWater = 1005;
     static constexpr UINT kMenuSit = 1006;
     static constexpr UINT kMenuFocus = 1007;
+    static constexpr UINT kMenuShot = 1008;      // 快捷截图
+    static constexpr UINT kMenuSettings = 1009;  // 插件与设置（打开面板 Settings 页）
 };
 
 }  // namespace pet

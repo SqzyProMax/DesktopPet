@@ -46,6 +46,11 @@ public:
     // 生活小助手提醒时用的「开心一下」动作（不触发交互事件，也不覆盖当前气泡）
     void playCheer();
 
+    // 外部动画脉冲（插件用）：键盘反应的敲击节拍 / 走路时的弹跳节奏。
+    // 只让 squash 短暂压扁再回弹，不改变状态机。
+    void nudgeTyping();
+    void nudgeStep();
+
     // 播放告别动画并退出；播完后 exitFinished() 变为 true，由窗口层负责关闭
     void requestExit();
     bool exitFinished() const;
@@ -91,6 +96,9 @@ private:
     float lookY_ = 0.0f;
     float lookTargetX_ = 0.0f;
     float lookTargetY_ = 0.0f;
+
+    // 外部脉冲剩余时间（nudgeTyping/nudgeStep 设置，tick 中衰减）
+    uint32_t pulseMs_ = 0;
 
     // 动作平滑：把目标帧的连续参数用指数缓动追到显示帧上，打断/切换动作时不会跳变
     PetFrame visual_{};

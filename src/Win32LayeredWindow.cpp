@@ -1,8 +1,11 @@
 #include "Win32LayeredWindow.h"
 
 #include "PetPhrases.h"
+#include "PluginHost.h"
 #include "UiScale.h"
 #include "QuickPanel.h"
+
+#include <shlobj.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -18,6 +21,16 @@ constexpr UINT kTrayIconId = 1;
 constexpr uint64_t kWaterIntervalMs = 45ull * 60ull * 1000ull;  // 喝水提醒间隔
 constexpr uint64_t kSitIntervalMs = 60ull * 60ull * 1000ull;    // 久坐提醒间隔
 constexpr uint64_t kFocusMs = 25ull * 60ull * 1000ull;          // 专注计时 25 分钟
+
+std::wstring pluginDataDir() {
+    wchar_t base[MAX_PATH]{};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, base))) {
+        std::wstring dir = std::wstring(base) + L"\\DesktopPet";
+        SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
+        return dir;
+    }
+    return L".";
+}
 
 float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -190,6 +203,13 @@ bool Win32LayeredWindow::create(int x, int y) {
     panel_ = std::make_unique<QuickPanel>();
     panel_->create(hInst_, this);
 
+    // 插件宿主：注册内置插件 + 扫描 plugins/*.dll，加载启停状态
+    plugins_ = std::make_unique<PluginHost>();
+    plugins_->init(this, &pet_, pluginDataDir());
+
+    // 监听系统剪贴板变化（剪贴板插件用；插件停用时消息会被忽略）
+    AddClipboardFormatListener(hwnd_);
+
     // 生活小助手：设置首次提醒时间，并按当前时段打个招呼
     const uint64_t now = GetTickCount64();
     nextWaterMs_ = now + kWaterIntervalMs;
@@ -248,6 +268,112 @@ void Win32LayeredWindow::greetOnStart() {
     SYSTEMTIME st{};
     GetLocalTime(&st);
     pet_.say(greetingForHour(static_cast<int>(st.wHour)), 4200);
+}
+
+void Win32LayeredWindow::pluginSay(const std::wstring& text, uint32_t durationMs) {
+    if (pet_.state() == PetState::Exiting) return;
+    pet_.say(text, durationMs);
+    render();
+}
+
+void Win32LayeredWindow::pluginCheer() {
+    if (pet_.state() == PetState::Exiting || paused_) return;
+    pet_.playCheer();
+    render();
+}
+
+bool Win32LayeredWindow::pluginMovePetBy(int dx, int dy) {
+    if (!hwnd_ || dragging_) return false;
+    const int virtX = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int virtY = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int maxX = virtX + GetSystemMetrics(SM_CXVIRTUALSCREEN) -
+                     uiPx(static_cast<float>(DesktopPet::kWidth));
+    const int maxY = virtY + GetSystemMetrics(SM_CYVIRTUALSCREEN) -
+                     uiPx(static_cast<float>(DesktopPet::kHeight));
+    const int newX = clampInt(pos_.x + dx, virtX, maxX);
+    const int newY = clampInt(pos_.y + dy, virtY, maxY);
+    if (newX == pos_.x && newY == pos_.y) return false;  // 已顶到边界
+    pos_ = {newX, newY};
+    SetWindowPos(hwnd_, nullptr, newX, newY, 0, 0,
+                 SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+    return true;
+}
+
+void Win32LayeredWindow::takeScreenshot() {
+    if (!hwnd_) return;
+    const bool panelWasVisible = panel_ && panel_->visible();
+    // 截图瞬间把桌宠与面板临时藏起来，避免挡住要截的内容
+    if (panelWasVisible) panel_->hide();
+    ShowWindow(hwnd_, SW_HIDE);
+    Sleep(180);
+
+    const int x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+
+    HDC screenDc = GetDC(nullptr);
+    HDC memDc = CreateCompatibleDC(screenDc);
+    HBITMAP bmp = CreateCompatibleBitmap(screenDc, w, h);
+    HGDIOBJ old = SelectObject(memDc, bmp);
+    BitBlt(memDc, 0, 0, w, h, screenDc, x, y, SRCCOPY);
+    SelectObject(memDc, old);
+    DeleteDC(memDc);
+    ReleaseDC(nullptr, screenDc);
+
+    std::wstring savedPath;
+    bool ok = false;
+    if (bmp != nullptr) {
+        std::unique_ptr<Gdiplus::Bitmap> shot(Gdiplus::Bitmap::FromHBITMAP(bmp, nullptr));
+        DeleteObject(bmp);
+        if (shot && shot->GetLastStatus() == Gdiplus::Ok) {
+            // 找 PNG 编码器
+            CLSID pngClsid{};
+            UINT nEncoders = 0, encBytes = 0;
+            if (Gdiplus::GetImageEncodersSize(&nEncoders, &encBytes) == Gdiplus::Ok &&
+                encBytes > 0) {
+                std::vector<char> buf(static_cast<size_t>(encBytes), 0);
+                auto* encoders = reinterpret_cast<Gdiplus::ImageCodecInfo*>(buf.data());
+                if (Gdiplus::GetImageEncoders(nEncoders, encBytes, encoders) ==
+                    Gdiplus::Ok) {
+                    for (UINT i = 0; i < nEncoders; ++i) {
+                        if (wcscmp(encoders[i].MimeType, L"image/png") == 0) {
+                            pngClsid = encoders[i].Clsid;
+                            break;
+                        }
+                    }
+                }
+            }
+            // 保存到桌面，按时间戳命名
+            wchar_t desktop[MAX_PATH]{};
+            if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0,
+                                           desktop))) {
+                SYSTEMTIME st{};
+                GetLocalTime(&st);
+                wchar_t name[64]{};
+                std::swprintf(name, 64,
+                              L"\\DesktopPet_%04d%02d%02d_%02d%02d%02d.png",
+                              st.wYear, st.wMonth, st.wDay,
+                              st.wHour, st.wMinute, st.wSecond);
+                savedPath = std::wstring(desktop) + name;
+                ok = shot->Save(savedPath.c_str(), &pngClsid, nullptr) == Gdiplus::Ok;
+            }
+        }
+    }
+
+    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    render();
+    if (panelWasVisible) {
+        panel_->showNear(pos_.x, pos_.y);
+        panel_->showNearRestore();
+    }
+
+    if (ok) {
+        pet_.say(L"截图已保存到桌面啦～", 3000);
+    } else {
+        pet_.say(L"截图好像没成功，再试一次吧", 2800);
+    }
+    render();
 }
 
 void Win32LayeredWindow::updateAssistant(uint64_t nowMs) {
@@ -313,6 +439,8 @@ void Win32LayeredWindow::showTrayMenu() {
     }
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kMenuShot, L"快捷截图");
+    AppendMenuW(menu, MF_STRING, kMenuSettings, L"插件与设置");
     AppendMenuW(menu, MF_STRING, kMenuHome, L"回到右下角");
     AppendMenuW(menu, MF_STRING, kMenuExit, L"挥手告别并退出");
 
@@ -387,8 +515,17 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
             break;
         }
 
+        case kMenuShot:
+            takeScreenshot();
+            break;
+
+        case kMenuSettings:
+            if (panel_) panel_->showSettings();
+            break;
+
         case kMenuExit:
             if (panel_) panel_->hide();
+            if (plugins_) plugins_->shutdown();
             paused_ = false;
             pet_.say(L"拜拜啦，要记得想我哦～", 1000);
             pet_.requestExit();
@@ -510,6 +647,7 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
     switch (msg) {
         case WM_TIMER: {
             if (wp == kTimerId) {
+                if (plugins_) plugins_->tick(DesktopPet::kTickMs);
                 updateAssistant(GetTickCount64());  // 生活小助手（暂停动画时也会提醒）
                 if (paused_) {
                     if (pet_.state() != PetState::Exiting) {
@@ -549,6 +687,11 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             handleTrayCommand(LOWORD(wp));
             return 0;
         }
+
+        case WM_CLIPBOARDUPDATE:
+        case kAppMsgAiDone:
+            if (plugins_) plugins_->routeMessage(hwnd, msg, wp, lp);
+            return 0;
 
         case WM_LBUTTONDOWN: {
             if (pet_.state() == PetState::Exiting) return 0;
@@ -658,7 +801,9 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_DESTROY:
             KillTimer(hwnd, kTimerId);
+            RemoveClipboardFormatListener(hwnd);
             if (panel_) panel_->hide();
+            if (plugins_) plugins_->shutdown();
             removeTrayIcon();
             PostQuitMessage(0);
             return 0;

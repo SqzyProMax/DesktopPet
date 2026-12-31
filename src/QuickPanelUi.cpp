@@ -21,7 +21,7 @@ constexpr float kSideW = 132.0f;    // 左侧导航栏宽度
 constexpr float kCardR = 14.0f;     // 卡片圆角
 constexpr float kContentX = kSideW + 20.0f;               // 内容区左边界（相对卡片）
 constexpr float kContentW = kCardW - kContentX - 20.0f;   // 内容区宽度 388
-constexpr float kMinCardH = 372.0f;
+constexpr float kMinCardH = 470.0f;  // 侧栏 7 个导航项 + 底部时钟区的最小高度
 
 // ---------------------------------------------------------------------------
 // 配色：深靛蓝侧栏 + 明亮的多彩语义色，克制但不再一片灰
@@ -351,6 +351,16 @@ void drawIcon(Gdiplus::Graphics& g, int icon, float cx, float cy, float size,
             line(12.0f, 5.0f, 12.0f, 19.0f);
             line(5.0f, 12.0f, 19.0f, 12.0f);
             break;
+        case kIconCamera:
+            rrect(3.5f, 7.2f, 17.0f, 12.2f, 2.5f, false);
+            poly({P(8.6f, 7.2f), P(9.8f, 4.6f), P(14.2f, 4.6f), P(15.4f, 7.2f)});
+            circle(8.2f, 9.6f, 7.6f, 7.6f);
+            break;
+        case kIconBattery:
+            rrect(3.0f, 8.2f, 15.4f, 7.6f, 2.0f, false);
+            rrect(18.8f, 10.4f, 2.4f, 3.2f, 1.0f, true);
+            rrect(5.0f, 10.2f, 6.4f, 3.6f, 1.0f, true);
+            break;
         default:
             break;
     }
@@ -514,7 +524,8 @@ float cardHeight(const PanelModel& m) {
     float h = kMinCardH;
     switch (m.view) {
         case PanelView::Overview:
-            h = 76.0f + 82.0f + 18.0f + 24.0f + 3.0f * 44.0f + 14.0f + 24.0f + 64.0f + 16.0f;
+            h = 76.0f + 40.0f + 8.0f + 82.0f + 18.0f + 24.0f + 3.0f * 44.0f + 14.0f +
+                24.0f + 64.0f + 16.0f;
             break;
         case PanelView::Tasks: {
             const size_t n = std::min<size_t>(m.tasks.size(), 6);
@@ -525,14 +536,23 @@ float cardHeight(const PanelModel& m) {
             break;
         }
         case PanelView::Focus:
-            h = 76.0f + 170.0f + 18.0f + 24.0f + 38.0f + 12.0f + 20.0f + 16.0f;
+            h = 76.0f + 170.0f + 18.0f + 24.0f + 38.0f + 12.0f + 96.0f + 16.0f;
             break;
         case PanelView::Word:
             h = 76.0f + 200.0f + 12.0f + 36.0f + 16.0f + 4.0f + 10.0f + 16.0f + 14.0f;
             break;
         case PanelView::Tools:
-            h = 76.0f + 3.0f * 76.0f + 2.0f * 10.0f + 14.0f + 16.0f + 12.0f;
+            h = 76.0f + 4.0f * 76.0f + 3.0f * 10.0f + 14.0f + 16.0f + 12.0f;
             break;
+        case PanelView::Chat:
+            h = 76.0f + 292.0f + 10.0f + 2.0f * 40.0f + 6.0f + 44.0f + 16.0f;
+            break;
+        case PanelView::Settings: {
+            const float rows = static_cast<float>(std::max<size_t>(m.plugins.size(), 1)) *
+                               42.0f;
+            h = 76.0f + 24.0f + rows + 10.0f + 46.0f + 10.0f + 40.0f + 16.0f;
+            break;
+        }
     }
     return std::max(h, kMinCardH);
 }
@@ -580,7 +600,7 @@ void drawSidebar(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float c
         drawIcon(g, kIconApps, ax + aS * 0.5f, ay + aS * 0.5f, 16.0f, kWhite, 2.0f);
     }
     text(g, L"桌宠助手", cardX + 51.0f, cardY + 25.0f, 13.5f, kWhite, true, 0, true);
-    text(g, L"v3.1 · 专业版", cardX + 51.0f, cardY + 42.0f, 10.0f, kSideMuted, false, 0, true);
+    text(g, L"v3.2 · 插件版", cardX + 51.0f, cardY + 42.0f, 10.0f, kSideMuted, false, 0, true);
 
     Gdiplus::Pen divider(kSideLine, 1.0f);
     g.DrawLine(&divider, cardX + 14.0f, cardY + 62.5f, cardX + kSideW - 14.0f,
@@ -592,12 +612,14 @@ void drawSidebar(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float c
         const wchar_t* label;
         PanelView view;
     };
-    const NavItem items[5] = {
+    const NavItem items[7] = {
         {kPanelNavOverview, kIconDashboard, L"概览", PanelView::Overview},
         {kPanelNavTasks, kIconTasks, L"今日任务", PanelView::Tasks},
         {kPanelNavFocus, kIconTimer, L"专注提醒", PanelView::Focus},
         {kPanelNavWord, kIconBook, L"每日一词", PanelView::Word},
         {kPanelNavTools, kIconApps, L"快捷工具", PanelView::Tools},
+        {kPanelNavChat, kIconChat, L"AI 聊天", PanelView::Chat},
+        {kPanelNavSettings, kIconSliders, L"插件设置", PanelView::Settings},
     };
     int undone = 0;
     for (const PanelTask& t : m.tasks)
@@ -637,7 +659,7 @@ void drawSidebar(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float c
         y += 44.0f;
     }
 
-    // 底部：时钟 + 日期 + 状态
+    // 底部：时钟 + 日期 + 状态（CPU / 内存 / 电量，来自系统监控插件）
     const float bottomY = cardY + cardH;
     g.DrawLine(&divider, cardX + 14.0f, bottomY - 74.5f, cardX + kSideW - 14.0f,
                bottomY - 74.5f);
@@ -645,9 +667,15 @@ void drawSidebar(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float c
     text(g, m.dateLine, cardX + 16.0f, bottomY - 34.0f, 10.5f, kSideMuted, false, 0, true);
     Gdiplus::SolidBrush dot(rgba(255, 52, 211, 153));
     g.FillEllipse(&dot, cardX + 16.0f, bottomY - 19.0f, 6.0f, 6.0f);
-    wchar_t status[48]{};
-    std::swprintf(status, 48, L"运行中 · 内存 %d%%", m.memPercent);
-    text(g, status, cardX + 27.0f, bottomY - 16.0f, 10.0f, kSideMuted, false, 0, true);
+    wchar_t status[64]{};
+    if (m.batteryPercent >= 0) {
+        std::swprintf(status, 64, L"CPU %d%% · 内存 %d%% · 电量 %d%%%s", m.cpuPercent,
+                      m.memPercent, m.batteryPercent,
+                      m.batteryCharging ? L"⚡" : L"");
+    } else {
+        std::swprintf(status, 64, L"CPU %d%% · 内存 %d%%", m.cpuPercent, m.memPercent);
+    }
+    text(g, status, cardX + 27.0f, bottomY - 16.0f, 9.5f, kSideMuted, false, 0, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -669,6 +697,12 @@ void pageTheme(PanelView view, Gdiplus::Color& a, Gdiplus::Color& b, const wchar
             break;
         case PanelView::Tools:
             a = rgba(255, 245, 158, 11); b = rgba(255, 251, 191, 36); sub = L"常用程序与内置页面，一键直达";
+            break;
+        case PanelView::Chat:
+            a = rgba(255, 20, 184, 166); b = rgba(255, 45, 212, 191); sub = L"和桌宠的 AI 大脑聊聊天";
+            break;
+        case PanelView::Settings:
+            a = kIndigo; b = kViolet; sub = L"插件随开随关，按需组合你的桌面助手";
             break;
     }
 }
@@ -705,6 +739,14 @@ void drawHeader(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float ca
         case PanelView::Tools:
             title = L"快捷工具";
             sub = L"常用程序与内置页面，一键直达";
+            break;
+        case PanelView::Chat:
+            title = L"AI 聊天";
+            sub = L"点短语快聊，或「自由输入」说任何事";
+            break;
+        case PanelView::Settings:
+            title = L"插件与设置";
+            sub = L"每个功能都是一个插件，点开关随时启停";
             break;
     }
     Gdiplus::Color ta, tb;
@@ -862,8 +904,16 @@ void drawOverview(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float 
         if (t.done) ++done;
     const int total = static_cast<int>(m.tasks.size());
 
-    // ---- 统计卡 ----
+    // ---- 节日倒计时横幅（倒计时插件填充；关闭插件时整条隐藏） ----
     float y = cardY + 76.0f;
+    const float bannerShift = m.countdownLine.empty() ? 0.0f : 48.0f;
+    if (!m.countdownLine.empty()) {
+        fillRoundGradient(g, x, y, w, 40.0f, 10.0f, kIndigo, kViolet);
+        text(g, m.countdownLine, x + 14.0f, y + 20.0f, 13.0f, kWhite, false, 0, true);
+        y += 48.0f;
+    }
+
+    // ---- 统计卡 ----
     const float gap = 8.0f;
     const float cw = (w - gap * 2.0f) / 3.0f;
     {
@@ -920,7 +970,7 @@ void drawOverview(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float 
             y += 44.0f;
         }
     }
-    y = cardY + 76.0f + 82.0f + 18.0f + 24.0f + 3.0f * 44.0f;
+    y = cardY + 76.0f + bannerShift + 82.0f + 18.0f + 24.0f + 3.0f * 44.0f;
 
     // ---- 快捷入口（彩色图标徽章） ----
     y += 14.0f;
@@ -1127,6 +1177,42 @@ void drawFocus(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float car
                    m.pressId == ids[i], 13.0f);
         pushHit(hits, ids[i], bx, y, bw, 38.0f);
     }
+
+    // ---- 今日打卡（习惯打卡插件） ----
+    y += 38.0f + 14.0f;
+    drawSectionTitle(g, x, y + 8.0f, L"今日打卡");
+    if (m.habitStreak > 0) {
+        wchar_t sbuf[32]{};
+        std::swprintf(sbuf, 32, L"连续 %d 天", m.habitStreak);
+        text(g, sbuf, x + w, y + 8.0f, 12.0f, rgba(255, 217, 119, 6), false, 2, true);
+    } else {
+        text(g, L"点亮今天的第一枚徽章", x + w, y + 8.0f, 12.0f, kInkFaint, false, 2, true);
+    }
+    y += 24.0f;
+    const wchar_t* hlabels[3] = {L"喝水达标", L"专注一轮", L"早睡打卡"};
+    const Gdiplus::Color hAccent[3] = {kSky, kViolet, kEmerald};
+    const Gdiplus::Color hSoft[3] = {rgba(255, 224, 242, 254), rgba(255, 237, 233, 254),
+                                     rgba(255, 209, 250, 229)};
+    const float hw = (w - gap * 2.0f) / 3.0f;
+    Gdiplus::Pen emptyCircle(kInkFaint, 1.4f);
+    for (int i = 0; i < 3; ++i) {
+        const int hid = kPanelHabitBase + i;
+        const float bx = x + static_cast<float>(i) * (hw + gap);
+        const bool hot = m.hoverId == hid || m.pressId == hid;
+        const bool done = m.habitDone[i];
+        fillRound(g, bx, y, hw, 44.0f, 9.0f,
+                  done ? hSoft[i] : (hot ? rgba(250, 251, 255, 255) : kWhite));
+        strokeRound(g, bx, y, hw, 44.0f, 9.0f, done ? hAccent[i] : kLine,
+                    done ? 1.4f : 1.0f);
+        if (done) {
+            drawIcon(g, kIconCheck, bx + 18.0f, y + 22.0f, 15.0f, hAccent[i], 2.2f);
+        } else {
+            g.DrawEllipse(&emptyCircle, bx + 12.0f, y + 16.0f, 12.0f, 12.0f);
+        }
+        text(g, hlabels[i], bx + 30.0f, y + 22.0f, 12.5f, done ? hAccent[i] : kInk2,
+             done, 0, true);
+        pushHit(hits, hid, bx, y, hw, 44.0f);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1274,7 +1360,7 @@ void drawTools(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float car
         pushHit(hits, id, bx, by, cw, ch);
     }
 
-    const float yEnd = y + 3.0f * ch + 2.0f * gap + 14.0f;
+    const float yEnd = y + 4.0f * ch + 3.0f * gap + 14.0f;
     wchar_t buf[96]{};
     if (m.diskTotalGB > 0) {
         std::swprintf(buf, 96, L"系统状态：内存占用 %d%% · C 盘可用 %d GB / %d GB",
@@ -1284,6 +1370,143 @@ void drawTools(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float car
     }
     text(g, buf, x, yEnd + 8.0f, 11.5f, kInkFaint, false, 0, true);
     (void)cardH;
+}
+
+// ---------------------------------------------------------------------------
+// AI 聊天页
+// ---------------------------------------------------------------------------
+void drawChat(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float cardY,
+              float cardH, std::vector<PanelHit>& hits) {
+    const float x = cardX + kContentX;
+    const float w = kContentW;
+
+    // ---- 消息区 ----
+    float y = cardY + 76.0f;
+    fillRound(g, x, y, w, 292.0f, 10.0f, kSurface);
+    strokeRound(g, x, y, w, 292.0f, 10.0f, kLine);
+
+    if (!m.aiConfigured && m.chat.empty()) {
+        text(g, L"还没有接入 AI", x + 16.0f, y + 92.0f, 15.0f, kInk2, true, 0, true);
+        text(g, L"在「插件与设置」里填好 API Key（智谱 GLM / DeepSeek 都可以），", x + 16.0f,
+             y + 124.0f, 11.5f, kInkSub, false, 0, true);
+        text(g, L"就能在这里和桌宠聊天、让它帮你翻译剪贴板啦。", x + 16.0f, y + 144.0f,
+             11.5f, kInkSub, false, 0, true);
+    } else {
+        // 显示最近 6 条，每条 44px 单行气泡（超长截断）
+        const size_t n = m.chat.size();
+        const size_t start = n > 6 ? n - 6 : 0;
+        float my = y + 10.0f;
+        for (size_t i = start; i < n; ++i) {
+            const PanelModel::ChatMsg& c = m.chat[i];
+            const float maxBubbleW = w * 0.72f;
+            const std::wstring shown = ellipsize(g, c.text, 12.5f, false, maxBubbleW - 24.0f);
+            const float tw = std::min(maxBubbleW - 24.0f,
+                                      measure(g, shown, 12.5f, false).Width) + 24.0f;
+            const float bh = 36.0f;
+            if (c.mine) {
+                const float bx = x + w - 12.0f - tw;
+                fillRoundGradient(g, bx, my, tw, bh, 9.0f, kIndigo, kViolet);
+                text(g, shown, bx + tw * 0.5f, my + bh * 0.5f, 12.5f, kWhite, false, 1,
+                     true);
+            } else {
+                const float bx = x + 12.0f;
+                fillRound(g, bx, my, tw, bh, 9.0f, kWhite);
+                strokeRound(g, bx, my, tw, bh, 9.0f, kLine);
+                text(g, shown, bx + 12.0f, my + bh * 0.5f, 12.5f, kInk, false, 0, true);
+            }
+            my += 44.0f + 6.0f;
+        }
+        if (m.aiBusy) {
+            text(g, L"对方正在输入…", x + 16.0f, y + 292.0f - 22.0f, 11.0f, kIndigo,
+                 false, 0, true);
+        }
+    }
+
+    // ---- 快捷短语 2x2 ----
+    y += 292.0f + 10.0f;
+    const float gap = 8.0f;
+    const float bw = (w - gap) / 2.0f;
+    const wchar_t* phrases[4] = {L"帮我看看今天的待办", L"用一句话鼓励我",
+                                 L"教我一个单词", L"提醒我喝水"};
+    for (int i = 0; i < 4; ++i) {
+        const int id = kPanelChatPhraseBase + i;
+        const float bx = x + static_cast<float>(i % 2) * (bw + gap);
+        const float by = y + static_cast<float>(i / 2) * 46.0f;
+        drawButton(g, bx, by, bw, 40.0f, phrases[i], BtnStyle::Outline,
+                   m.hoverId == id, m.pressId == id, 12.5f);
+        pushHit(hits, id, bx, by, bw, 40.0f);
+    }
+
+    // ---- 底部：自由输入（或配置 AI） ----
+    y += 2.0f * 46.0f + 4.0f;
+    const bool hotSend = m.hoverId == kPanelChatSend || m.pressId == kPanelChatSend;
+    fillRoundGradient(g, x, y, w, 44.0f, 10.0f, kIndigo, kViolet);
+    drawIcon(g, m.aiConfigured ? kIconChat : kIconSliders, x + 26.0f, y + 22.0f, 16.0f,
+             kWhite, 2.0f);
+    const wchar_t* sendLabel =
+        m.aiConfigured ? (m.aiBusy ? L"等待 AI 回复中…" : L"自由输入 · 跟桌宠说点什么")
+                       : L"先去配置 AI";
+    text(g, sendLabel, x + 46.0f, y + 22.0f, 13.5f, kWhite, hotSend, 0, true);
+    pushHit(hits, kPanelChatSend, x, y, w, 44.0f);
+    (void)cardH;
+}
+
+// ---------------------------------------------------------------------------
+// 插件与设置页
+// ---------------------------------------------------------------------------
+void drawSettings(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float cardY,
+                  std::vector<PanelHit>& hits) {
+    const float x = cardX + kContentX;
+    const float w = kContentW;
+
+    float y = cardY + 76.0f;
+    drawSectionTitle(g, x, y + 8.0f, L"功能插件", x + w, L"点开关立即生效");
+    y += 24.0f;
+
+    for (size_t i = 0; i < m.plugins.size(); ++i) {
+        const PanelModel::PluginRow& row = m.plugins[i];
+        const int id = kPanelPluginBase + static_cast<int>(i);
+        const bool hot = m.hoverId == id || m.pressId == id;
+        const float rowH = 42.0f;
+        if (hot) fillRound(g, x, y, w, rowH, 8.0f, kHover);
+        if (!row.builtin) {
+            text(g, L"扩展", x, y + rowH * 0.5f - 14.0f, 9.5f, kViolet, true, 0, true);
+        }
+        fillRound(g, x + 44.0f, y + 7.0f, 28.0f, 28.0f, 8.0f,
+                  row.enabled ? rgba(255, 238, 242, 255) : rgba(255, 241, 245, 249));
+        drawIcon(g, row.icon, x + 58.0f, y + 21.0f, 15.0f,
+                 row.enabled ? kIndigo : kInkFaint, 1.7f);
+        text(g, row.name, x + 82.0f, y + 15.0f, 13.0f, row.enabled ? kInk : kInkFaint,
+             false, 0, true);
+        text(g, row.desc, x + 82.0f, y + 32.0f, 10.5f, kInkFaint, false, 0, true);
+        drawToggle(g, x + w - 6.0f, y + rowH * 0.5f, row.enabled);
+        pushHit(hits, id, x, y, w, rowH);
+        y += rowH;
+    }
+
+    // ---- AI 配置 ----
+    y += 10.0f;
+    const bool hotAi = m.hoverId == kPanelAiConfig || m.pressId == kPanelAiConfig;
+    fillRound(g, x, y, w, 46.0f, 10.0f, hotAi ? rgba(250, 251, 255, 255) : kWhite);
+    strokeRound(g, x, y, w, 46.0f, 10.0f, hotAi ? kIndigoLine : kLine);
+    fillRound(g, x + 8.0f, y + 9.0f, 28.0f, 28.0f, 8.0f, rgba(255, 238, 242, 255));
+    drawIcon(g, kIconChat, x + 22.0f, y + 23.0f, 15.0f, kIndigo, 1.7f);
+    text(g, L"AI 聊天服务", x + 46.0f, y + 16.0f, 13.0f, kInk, false, 0, true);
+    text(g, m.aiConfigured ? L"已配置 · 可在 AI 聊天页对话" : L"未配置 · 填入 API Key 后可用",
+         x + 46.0f, y + 33.0f, 10.5f, m.aiConfigured ? kSuccessText : kInkFaint, false, 0,
+         true);
+    drawButton(g, x + w - 74.0f, y + 8.0f, 62.0f, 30.0f, m.aiConfigured ? L"修改" : L"配置",
+               BtnStyle::Primary, m.hoverId == kPanelAiConfig,
+               m.pressId == kPanelAiConfig, 12.5f);
+    pushHit(hits, kPanelAiConfig, x, y, w, 46.0f);
+
+    // ---- 版本信息 ----
+    y += 46.0f + 10.0f;
+    fillRound(g, x, y, w, 40.0f, 10.0f, kSurface);
+    drawIcon(g, kIconDashboard, x + 16.0f, y + 20.0f, 15.0f, kInkFaint, 1.6f);
+    text(g, m.versionLine, x + 34.0f, y + 14.0f, 12.0f, kInk2, false, 0, true);
+    text(g, L"github.com/SqzyProMax/DesktopPet", x + 34.0f, y + 30.0f, 9.5f, kInkFaint,
+         false, 0, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -1381,6 +1604,12 @@ void renderQuickPanel(Gdiplus::Graphics& g, int& outWidth, int& outHeight,
             break;
         case PanelView::Tools:
             drawTools(g, m, cardX, cardY, cardH, outHits);
+            break;
+        case PanelView::Chat:
+            drawChat(g, m, cardX, cardY, cardH, outHits);
+            break;
+        case PanelView::Settings:
+            drawSettings(g, m, cardX, cardY, outHits);
             break;
     }
 

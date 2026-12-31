@@ -1,5 +1,6 @@
 #include "QuickPanel.h"
 
+#include "BuiltinPlugins.h"
 #include "DesktopPet.h"
 #include "PetWords.h"
 #include "UiScale.h"
@@ -43,6 +44,7 @@ std::wstring localDataDir() {
     SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
     return dir;
 }
+
 
 bool fileExists(const std::wstring& path) {
     const DWORD attr = GetFileAttributesW(path.c_str());
@@ -554,6 +556,35 @@ void QuickPanel::buildModel(PanelModel& m) const {
         m.diskFreeGB = static_cast<int>(freeBytes.QuadPart >> 30);
         m.diskTotalGB = static_cast<int>(totalBytes.QuadPart >> 30);
     }
+
+    // 插件注入：倒计时 / 打卡 / 监控 / 聊天记录 / 插件列表
+    if (host_->plugins() != nullptr) {
+        host_->plugins()->fillPanelModel(m);
+        // 设置页的插件列表（启用与否都展示，禁用的排后面）
+        PluginHost& ph = *host_->plugins();
+        for (size_t i = 0; i < ph.count(); ++i) {
+            IPetPlugin* p = ph.at(i);
+            if (p == nullptr || !p->enabled()) continue;
+            PanelModel::PluginRow row;
+            row.icon = p->icon();
+            row.name = p->name();
+            row.desc = p->desc();
+            row.enabled = true;
+            row.builtin = p->isBuiltin();
+            m.plugins.push_back(row);
+        }
+        for (size_t i = 0; i < ph.count(); ++i) {
+            IPetPlugin* p = ph.at(i);
+            if (p == nullptr || p->enabled()) continue;
+            PanelModel::PluginRow row;
+            row.icon = p->icon();
+            row.name = p->name();
+            row.desc = p->desc();
+            row.enabled = false;
+            row.builtin = p->isBuiltin();
+            m.plugins.push_back(row);
+        }
+    }
 }
 
 void QuickPanel::ensureSurface(int w, int h) {
@@ -927,6 +958,309 @@ void QuickPanel::executeTaskAction(int action, const std::wstring& text) {
     }
 }
 
+void QuickPanel::showSettings() {
+    if (!hwnd_ || !host_) return;
+    if (!visible_) {
+        showNear(host_->petWindowX(), host_->petWindowY());
+    }
+    view_ = PanelView::Settings;
+    hoverId_ = kPanelNone;
+    paint();
+}
+
+void QuickPanel::showNearRestore() {
+    if (!hwnd_) return;
+    visible_ = true;
+    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    paint();
+}
+
+void QuickPanel::sendChatPhrase(int index) {
+    PluginHost* ph = host_->plugins();
+    if (ph == nullptr) return;
+    IPetPlugin* base = ph->find(L"ai_chat");
+    if (base == nullptr) return;
+    auto* ai = static_cast<AiChatPlugin*>(base);
+
+    std::wstring prompt;
+    switch (index) {
+        case 0: {
+            loadTasks();
+            std::wstring list;
+            for (size_t i = 0; i < tasks_.size() && i < 8; ++i) {
+                list += L"- ";
+                list += tasks_[i];
+                list += (i < taskDone_.size() && taskDone_[i]) ? L"（已完成）" : L"";
+                list += L"\n";
+            }
+            if (list.empty()) list = L"（今天还没有安排任务）";
+            prompt = L"这是我今天的待办清单：\n" + list +
+                     L"\n请用两句话帮我安排优先级，提醒我最该先做的一件事。";
+            break;
+        }
+        case 1:
+            prompt = L"请用一句不超过 30 字的话鼓励一下正在工作的我";
+            break;
+        case 2:
+            prompt = L"请教我一个今天用得上的实用英语单词，"
+                     L"格式：单词 [音标] 中文意思，50 字以内";
+            break;
+        case 3:
+            // 本地动作：立即喝水提醒（不走 AI）
+            host_->pluginCheer();
+            host_->pluginSay(L"该喝水啦，起身喝两口温水吧", 3200);
+            return;
+        default:
+            return;
+    }
+    ai->send(prompt, *ph);
+    view_ = PanelView::Chat;
+    hoverId_ = kPanelNone;
+    paint();
+}
+
+// ---------------------------------------------------------------------------
+// 输入小窗：AI 配置（3 字段）与聊天自由输入（单输入框）
+// ---------------------------------------------------------------------------
+namespace {
+
+const wchar_t* kInputBoxClass = L"DesktopPetInputBox";
+constexpr int kIdcField1 = 101;
+constexpr int kIdcField2 = 102;
+constexpr int kIdcField3 = 103;
+constexpr int kIdcOk = 1101;
+constexpr int kIdcCancel = 1102;
+bool gInputBoxClassRegistered = false;
+HFONT gInputBoxFont = nullptr;
+
+HFONT inputBoxFont() {
+    if (gInputBoxFont == nullptr) {
+        gInputBoxFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                    CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                    DEFAULT_PITCH | FF_DONTCARE, L"Microsoft YaHei UI");
+    }
+    return gInputBoxFont;
+}
+
+std::wstring inputIniValue(const std::wstring& text, const wchar_t* field) {
+    const std::wstring prefix = std::wstring(field) + L"=";
+    size_t pos = text.find(prefix);
+    while (pos != std::wstring::npos) {
+        if (pos == 0 || text[pos - 1] == L'\n' || text[pos - 1] == L'\r') {
+            size_t end = text.find(L'\n', pos);
+            if (end == std::wstring::npos) end = text.size();
+            std::wstring val = text.substr(pos + prefix.size(), end - pos - prefix.size());
+            while (!val.empty() &&
+                   (val.back() == L'\r' || val.back() == L' ')) val.pop_back();
+            size_t a = 0;
+            while (a < val.size() && val[a] == L' ') ++a;
+            return val.substr(a);
+        }
+        pos = text.find(prefix, pos + prefix.size());
+    }
+    return L"";
+}
+
+HWND makeEdit(HWND parent, int id, const std::wstring& initial, int x, int y, int w,
+              bool multiline = false) {
+    const DWORD style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER |
+                        ES_AUTOHSCROLL | (multiline ? ES_MULTILINE : 0);
+    HWND edit = CreateWindowW(L"EDIT", initial.c_str(), style, x, y, w,
+                              multiline ? 84 : 30, parent,
+                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                              nullptr, nullptr);
+    SendMessageW(edit, WM_SETFONT, reinterpret_cast<WPARAM>(inputBoxFont()), TRUE);
+    SendMessageW(edit, EM_SETLIMITTEXT, 4000, 0);
+    return edit;
+}
+
+HWND makeLabel(HWND parent, const std::wstring& text, int x, int y, int w) {
+    HWND label = CreateWindowW(L"STATIC", text.c_str(),
+                               WS_CHILD | WS_VISIBLE | SS_LEFT, x, y, w, 22, parent,
+                               nullptr, nullptr, nullptr);
+    SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(inputBoxFont()), TRUE);
+    return label;
+}
+
+HWND makeButton(HWND parent, const std::wstring& text, int id, int x, int y, int w,
+                bool def = false) {
+    HWND btn = CreateWindowW(
+        L"BUTTON", text.c_str(),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | (def ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON),
+        x, y, w, 34, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr,
+        nullptr);
+    SendMessageW(btn, WM_SETFONT, reinterpret_cast<WPARAM>(inputBoxFont()), TRUE);
+    return btn;
+}
+
+}  // namespace
+
+void QuickPanel::openInputDialog(bool aiMode) {
+    closeInputDialog();
+    if (!host_) return;
+
+    const float sc = uiScale();
+    const int w = static_cast<int>(440.0f * sc);
+    const int h = static_cast<int>((aiMode ? 286.0f : 232.0f) * sc);
+    const int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
+    const int y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
+
+    if (!gInputBoxClassRegistered) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = &QuickPanel::inputBoxProc;
+        wc.hInstance = hInst_;
+        wc.lpszClassName = kInputBoxClass;
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+        if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+            return;
+        }
+        gInputBoxClassRegistered = true;
+    }
+
+    dlgAiMode_ = aiMode;
+    const wchar_t* title = aiMode ? L"AI 聊天配置" : L"和桌宠说点什么";
+    dlgHwnd_ = CreateWindowExW(
+        WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kInputBoxClass, title,
+        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, x, y, w, h, nullptr, nullptr, hInst_,
+        this);
+    if (dlgHwnd_ == nullptr) return;
+
+    const int pad = static_cast<int>(20.0f * sc);
+    const int rowH = static_cast<int>(44.0f * sc);
+    const int fieldW = w - pad * 2;
+    int cy = pad;
+
+    if (aiMode) {
+        // 读取当前配置填入
+        std::wstring url = L"https://open.bigmodel.cn/api/paas/v4/chat/completions";
+        std::wstring key, model = L"glm-4-flash";
+        {
+            const std::wstring text = readTextFile(dataDir_ + L"\\ai_config.txt");
+            const std::wstring u = inputIniValue(text, L"url");
+            const std::wstring k = inputIniValue(text, L"key");
+            const std::wstring m = inputIniValue(text, L"model");
+            if (!u.empty()) url = u;
+            if (!k.empty()) key = k;
+            if (!m.empty()) model = m;
+        }
+
+        makeLabel(dlgHwnd_, L"API 地址（OpenAI 兼容，智谱 GLM / DeepSeek 均可）", pad, cy,
+                  fieldW);
+        cy += static_cast<int>(24.0f * sc);
+        makeEdit(dlgHwnd_, kIdcField1, url, pad, cy, fieldW);
+        cy += rowH + static_cast<int>(6.0f * sc);
+        makeLabel(dlgHwnd_, L"API Key（保存在本机，不会上传）", pad, cy, fieldW);
+        cy += static_cast<int>(24.0f * sc);
+        makeEdit(dlgHwnd_, kIdcField2, key, pad, cy, fieldW);
+        cy += rowH + static_cast<int>(6.0f * sc);
+        makeLabel(dlgHwnd_, L"模型名（如 glm-4-flash / deepseek-chat）", pad, cy, fieldW);
+        cy += static_cast<int>(24.0f * sc);
+        makeEdit(dlgHwnd_, kIdcField3, model, pad, cy, fieldW);
+        cy += rowH + static_cast<int>(10.0f * sc);
+    } else {
+        makeLabel(dlgHwnd_, L"想聊什么都行，桌宠会用气泡回复你：", pad, cy, fieldW);
+        cy += static_cast<int>(24.0f * sc);
+        makeEdit(dlgHwnd_, kIdcField1, L"", pad, cy, fieldW, true);
+        cy += static_cast<int>(96.0f * sc) + static_cast<int>(10.0f * sc);
+    }
+
+    const int btnW = static_cast<int>(104.0f * sc);
+    makeButton(dlgHwnd_, aiMode ? L"保存" : L"发送", kIdcOk, w - pad - btnW * 2 -
+                                                     static_cast<int>(8.0f * sc),
+               cy, btnW, true);
+    makeButton(dlgHwnd_, L"取消", kIdcCancel,
+               w - pad - btnW, cy, btnW);
+
+    ShowWindow(dlgHwnd_, SW_SHOW);
+    SetForegroundWindow(dlgHwnd_);
+    SetFocus(GetDlgItem(dlgHwnd_, kIdcField1));
+}
+
+void QuickPanel::closeInputDialog() {
+    if (dlgHwnd_ != nullptr) {
+        DestroyWindow(dlgHwnd_);
+        dlgHwnd_ = nullptr;
+    }
+}
+
+LRESULT CALLBACK QuickPanel::inputBoxProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    QuickPanel* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+        self = static_cast<QuickPanel*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    } else {
+        self = reinterpret_cast<QuickPanel*>(
+            GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    if (self == nullptr) return DefWindowProcW(hwnd, msg, wp, lp);
+
+    switch (msg) {
+        case WM_COMMAND: {
+            const int cid = LOWORD(wp);
+            if (cid == kIdcOk) {
+                const auto getText = [&](int idc) -> std::wstring {
+                    const int len = GetWindowTextLengthW(GetDlgItem(hwnd, idc));
+                    std::wstring s(static_cast<size_t>(std::max(len, 0)) + 1, L'\0');
+                    const int n = GetWindowTextW(GetDlgItem(hwnd, idc), s.data(),
+                                                 static_cast<int>(s.size()));
+                    s.resize(static_cast<size_t>(std::max(n, 0)));
+                    return s;
+                };
+                if (self->dlgAiMode_) {
+                    const std::wstring url = trim(getText(kIdcField1));
+                    const std::wstring key = trim(getText(kIdcField2));
+                    const std::wstring model = trim(getText(kIdcField3));
+                    if (key.empty()) {
+                        MessageBoxW(hwnd, L"API Key 不能为空哦", L"AI 聊天配置",
+                                    MB_OK | MB_ICONINFORMATION);
+                        return 0;
+                    }
+                    writeTextFile(self->dataDir_ + L"\\ai_config.txt",
+                                  L"url=" + url + L"\r\nkey=" + key + L"\r\nmodel=" +
+                                      (model.empty() ? L"glm-4-flash" : model) +
+                                      L"\r\n");
+                    self->closeInputDialog();
+                    self->petSay(L"AI 配置好啦，来和我聊天吧～", 3000);
+                    self->paint();
+                } else {
+                    const std::wstring text = trim(getText(kIdcField1));
+                    self->closeInputDialog();
+                    if (!text.empty()) {
+                        PluginHost* ph = self->host_->plugins();
+                        IPetPlugin* base = ph != nullptr ? ph->find(L"ai_chat") : nullptr;
+                        if (base != nullptr) {
+                            auto* ai = static_cast<AiChatPlugin*>(base);
+                            ai->send(text, *ph);
+                            self->view_ = PanelView::Chat;
+                            self->hoverId_ = kPanelNone;
+                            self->paint();
+                        }
+                    }
+                }
+                return 0;
+            }
+            if (cid == kIdcCancel || cid == IDCANCEL) {
+                self->closeInputDialog();
+                return 0;
+            }
+            break;
+        }
+        case WM_CLOSE:
+            self->closeInputDialog();
+            return 0;
+        case WM_DESTROY:
+            if (self->dlgHwnd_ == hwnd) self->dlgHwnd_ = nullptr;
+            return 0;
+        default:
+            break;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
 void QuickPanel::launchTool(int index, bool& stayOpen) {
     stayOpen = false;
     switch (index) {
@@ -954,6 +1288,9 @@ void QuickPanel::launchTool(int index, bool& stayOpen) {
             hoverId_ = kPanelNone;
             stayOpen = true;
             return;
+        case 12:  // 快捷截图
+            host_->takeScreenshot();
+            return;
         default:
             return;
     }
@@ -963,9 +1300,11 @@ void QuickPanel::handleClick(int id) {
     if (!host_ || id == kPanelNone) return;
 
     // 侧栏导航
-    if (id >= kPanelNavOverview && id <= kPanelNavTools) {
-        const PanelView views[5] = {PanelView::Overview, PanelView::Tasks, PanelView::Focus,
-                                    PanelView::Word, PanelView::Tools};
+    if (id >= kPanelNavOverview && id <= kPanelNavSettings) {
+        const PanelView views[7] = {PanelView::Overview, PanelView::Tasks,
+                                    PanelView::Focus,    PanelView::Word,
+                                    PanelView::Tools,    PanelView::Chat,
+                                    PanelView::Settings};
         view_ = views[id - kPanelNavOverview];
         hoverId_ = kPanelNone;
         if (view_ == PanelView::Tasks) loadTasks();
@@ -1115,8 +1454,54 @@ void QuickPanel::handleClick(int id) {
         case kPanelQuickCalc:
             launchSimple(L"calc.exe", L"", L"已打开计算器");
             return;
+        case kPanelAiConfig:
+            openInputDialog(true);
+            return;
+        case kPanelChatSend:
+            openInputDialog(false);
+            return;
+        case kPanelShot:
+            host_->takeScreenshot();
+            return;
         default:
             break;
+    }
+
+    // 设置页：插件启停开关（行号即 PluginHost 里的索引）
+    if (id >= kPanelPluginBase && id < kPanelPluginBase + 64) {
+        PluginHost* ph = host_->plugins();
+        if (ph != nullptr) {
+            const size_t idx = static_cast<size_t>(id - kPanelPluginBase);
+            if (idx < ph->count()) {
+                IPetPlugin* p = ph->at(idx);
+                const bool on = !p->enabled();
+                ph->setEnabled(idx, on);
+                host_->pluginSay(on ? L"「" + std::wstring(p->name()) + L"」已开启"
+                                    : L"「" + std::wstring(p->name()) + L"」已关闭",
+                                 2400);
+                paint();
+            }
+        }
+        return;
+    }
+
+    // 聊天页：快捷短语
+    if (id >= kPanelChatPhraseBase && id < kPanelChatPhraseBase + 8) {
+        sendChatPhrase(id - kPanelChatPhraseBase);
+        return;
+    }
+
+    // 专注页：习惯打卡
+    if (id >= kPanelHabitBase && id < kPanelHabitBase + 3) {
+        PluginHost* ph = host_->plugins();
+        if (ph != nullptr) {
+            IPetPlugin* p = ph->find(L"habits");
+            if (p != nullptr) {
+                static_cast<HabitPlugin*>(p)->toggle(id - kPanelHabitBase, *ph);
+                paint();
+            }
+        }
+        return;
     }
 
     // 快捷工具页
