@@ -61,6 +61,8 @@ private:
     void launchTool(int index, bool& stayOpen);
     void executeTaskAction(int action, const std::wstring& text);
     void copyWordToClipboard();
+    void loadPanelPos();
+    void savePanelPos();
 
     HINSTANCE hInst_ = nullptr;
     Win32LayeredWindow* host_ = nullptr;
@@ -99,6 +101,16 @@ private:
     bool openAnimating_ = false;
     int targetPosY_ = 0;            // 面板目标顶部位置（物理像素）
     int tickCount_ = 0;
+
+    // 拖动换位：按住面板空白处拖动，位置记到 panel_pos.txt，下次打开仍在原地
+    bool draggingPanel_ = false;
+    bool dragMoved_ = false;
+    POINT dragCursorStart_{0, 0};
+    int dragStartX_ = 0;
+    int dragStartY_ = 0;
+    bool manualPos_ = false;        // 用户手动摆过位置
+    int manualX_ = 0;
+    int manualY_ = 0;
 
     std::vector<std::wstring> tasks_;
     std::vector<bool> taskDone_;

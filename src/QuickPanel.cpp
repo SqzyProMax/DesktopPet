@@ -264,6 +264,72 @@ std::wstring weChatInstallPathFromReg(HKEY root, const wchar_t* subKey,
     return result;
 }
 
+// 两个矩形的重叠面积
+long long overlapArea(int ax, int ay, int aw, int ah, int bx, int by, int bw, int bh) {
+    const int l = std::max(ax, bx);
+    const int t = std::max(ay, by);
+    const int r = std::min(ax + aw, bx + bw);
+    const int b = std::min(ay + ah, by + bh);
+    if (r <= l || b <= t) return 0;
+    return static_cast<long long>(r - l) * (b - t);
+}
+
+// 给面板挑一个不压住桌宠窗口的位置：
+// 先左右并排（面板在宠物侧面，竖向对齐宠物身体中心），实在放不下再上下摆；
+// 若四个方向都放不下（屏幕比「面板 + 桌宠」还小），退而选重叠面积最小的方向。
+void placePanelNearPet(int petX, int petY, int petW, int petH, int w, int h,
+                       const RECT& wa, int margin, int& outX, int& outY) {
+    const int minX = static_cast<int>(wa.left) + margin;
+    const int maxX = std::max(minX, static_cast<int>(wa.right) - w - margin);
+    const int minY = static_cast<int>(wa.top) + margin;
+    const int maxY = std::max(minY, static_cast<int>(wa.bottom) - h - margin);
+    const int gap = uiPx(16.0f);
+
+    // 宠物本体（立绘）在窗口下部，面板竖向对齐它的身体中心
+    const int bodyCenterY = petY + static_cast<int>(petH * 0.60f);
+    const int alignY = bodyCenterY - h / 2;
+    const int alignX = petX + (petW - w) / 2;
+
+    struct Candidate { int x, y; };
+    const Candidate cands[4] = {
+        {petX - w - gap, alignY},          // 左
+        {petX + petW + gap, alignY},       // 右
+        {alignX, petY - h - gap},          // 上
+        {alignX, petY + petH + gap},       // 下
+    };
+
+    int bestX = 0, bestY = 0;
+    long long bestOverlap = -1;
+    int bestOutside = 0;
+    for (const Candidate& c : cands) {
+        const int cx = std::clamp(c.x, minX, maxX);
+        const int cy = std::clamp(c.y, minY, maxY);
+        // 该方向原样完整落在工作区内、且不压到桌宠：直接采用
+        if (c.x >= minX && c.x <= maxX && c.y >= minY && c.y <= maxY &&
+            overlapArea(c.x, c.y, w, h, petX, petY, petW, petH) == 0) {
+            outX = c.x;
+            outY = c.y;
+            return;
+        }
+        // 否则记为兜底候选：重叠越小越好；同样不重叠时优先靠前的方向（左 > 右 > 上 > 下）
+        const long long ov = overlapArea(cx, cy, w, h, petX, petY, petW, petH);
+        int outside = 0;
+        if (c.x < minX) outside += minX - c.x;
+        if (c.x > maxX) outside += c.x - maxX;
+        if (c.y < minY) outside += minY - c.y;
+        if (c.y > maxY) outside += c.y - maxY;
+        if (bestOverlap < 0 || ov < bestOverlap ||
+            (ov == bestOverlap && outside < bestOutside)) {
+            bestOverlap = ov;
+            bestOutside = outside;
+            bestX = cx;
+            bestY = cy;
+        }
+    }
+    outX = bestX;
+    outY = bestY;
+}
+
 }  // namespace
 
 QuickPanel::QuickPanel() = default;
@@ -280,6 +346,7 @@ bool QuickPanel::create(HINSTANCE hInst, Win32LayeredWindow* host) {
     hInst_ = hInst;
     host_ = host;
     dataDir_ = localDataDir();
+    loadPanelPos();
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -601,6 +668,29 @@ void QuickPanel::paint() {
                         ULW_ALPHA);
 }
 
+void QuickPanel::loadPanelPos() {
+    manualPos_ = false;
+    const std::wstring text = trim(readTextFile(dataDir_ + L"\\panel_pos.txt"));
+    if (text.empty()) return;
+    const size_t comma = text.find(L',');
+    if (comma == std::wstring::npos) return;
+    try {
+        const int x = std::stoi(text.substr(0, comma));
+        const int y = std::stoi(text.substr(comma + 1));
+        manualX_ = x;
+        manualY_ = y;
+        manualPos_ = true;
+    } catch (...) {
+        manualPos_ = false;
+    }
+}
+
+void QuickPanel::savePanelPos() {
+    if (dataDir_.empty()) return;
+    writeTextFile(dataDir_ + L"\\panel_pos.txt",
+                  std::to_wstring(manualX_) + L"," + std::to_wstring(manualY_));
+}
+
 void QuickPanel::showNear(int petX, int petY) {
     if (!hwnd_) return;
 
@@ -610,8 +700,10 @@ void QuickPanel::showNear(int petX, int petY) {
     hoverId_ = kPanelNone;
     pressId_ = kPanelNone;
     rippleActive_ = false;
+    draggingPanel_ = false;
+    dragMoved_ = false;
 
-    // 先量尺寸（物理像素），好把面板放到宠物左上方
+    // 先量尺寸（物理像素）
     PanelModel model;
     buildModel(model);
     int w = 0, h = 0;
@@ -624,18 +716,31 @@ void QuickPanel::showNear(int petX, int petY) {
 
     RECT wa{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
-    const int margin = uiPx(8.0f);
-    int x = petX + uiPx(static_cast<float>(DesktopPet::kWidth) * 0.5f + 70.0f) - w;
-    int y = petY + uiPx(28.0f) - h;  // 悬在宠物窗口上方，别挡住桌宠自己的气泡
-    if (x < static_cast<int>(wa.left) + margin) {
-        x = petX + uiPx(static_cast<float>(DesktopPet::kWidth) * 0.5f - 70.0f);
+    const int margin = uiPx(10.0f);
+    const int minX = static_cast<int>(wa.left) + margin;
+    const int maxX = std::max(minX, static_cast<int>(wa.right) - w - margin);
+    const int minY = static_cast<int>(wa.top) + margin;
+    const int maxY = std::max(minY, static_cast<int>(wa.bottom) - h - margin);
+    const int petW = uiPx(static_cast<float>(DesktopPet::kWidth));
+    const int petH = uiPx(static_cast<float>(DesktopPet::kHeight));
+
+    int x = 0, y = 0;
+    bool placedAtManual = false;
+    // 1) 用户手动拖过位置：只要还在工作区内、并且没压到桌宠，就留在原地
+    if (manualPos_) {
+        const int mx = std::clamp(manualX_, minX, maxX);
+        const int my = std::clamp(manualY_, minY, maxY);
+        if (overlapArea(mx, my, w, h, petX, petY, petW, petH) == 0) {
+            x = mx;
+            y = my;
+            placedAtManual = true;
+        }
     }
-    x = std::clamp(x, static_cast<int>(wa.left) + margin,
-                   std::max(static_cast<int>(wa.left) + margin,
-                            static_cast<int>(wa.right) - w - margin));
-    y = std::clamp(y, static_cast<int>(wa.top) + margin,
-                   std::max(static_cast<int>(wa.top) + margin,
-                            static_cast<int>(wa.bottom) - h - margin));
+    // 2) 否则自动找一个不挡住桌宠的位置（左右并排优先，其次上下）
+    if (!placedAtManual) {
+        placePanelNearPet(petX, petY, petW, petH, w, h, wa, margin, x, y);
+    }
+
     posX_ = x;
     targetPosY_ = y;
     posY_ = y + uiPx(9.0f);  // 入场从略低 9px 处滑上来
@@ -661,6 +766,8 @@ void QuickPanel::hide() {
     rippleActive_ = false;
     openAnimating_ = false;
     trackingMouse_ = false;
+    draggingPanel_ = false;
+    dragMoved_ = false;
     if (hwnd_) ShowWindow(hwnd_, SW_HIDE);
 }
 
@@ -1045,6 +1152,36 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == kPanelTimerId && visible_) {
                 ++tickCount_;
                 const uint64_t now = GetTickCount64();
+
+                // 拖动换位：按住面板空白处拖动，面板跟着光标走（不抢焦点，用全局光标位置）
+                if (draggingPanel_) {
+                    if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) {
+                        POINT cur{};
+                        GetCursorPos(&cur);
+                        const int dx = cur.x - dragCursorStart_.x;
+                        const int dy = cur.y - dragCursorStart_.y;
+                        const int tol = uiPx(3.0f);
+                        if (dx > tol || dx < -tol || dy > tol || dy < -tol) dragMoved_ = true;
+                        if (dragMoved_) {
+                            posX_ = dragStartX_ + dx;
+                            targetPosY_ = dragStartY_ + dy;
+                            openAnimating_ = false;
+                            rippleActive_ = false;
+                            paint();  // paint 内部会把位置夹回工作区
+                        }
+                        return 0;
+                    }
+                    // 鼠标已松开但没收到 WM_LBUTTONUP（比如松在面板外）：收尾
+                    draggingPanel_ = false;
+                    if (dragMoved_) {
+                        manualPos_ = true;
+                        manualX_ = posX_;
+                        manualY_ = targetPosY_;
+                        savePanelPos();
+                        paint();
+                    }
+                }
+
                 // 不抢焦点，所以用全局状态判断「点空白 / 按 Esc」收起（约每 120ms 检查一次）
                 if (tickCount_ % 3 == 0) {
                     if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) {
@@ -1115,8 +1252,10 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
 
         case WM_SETCURSOR:
-            if (LOWORD(lp) == HTCLIENT && hoverId_ != kPanelNone) {
-                SetCursor(LoadCursor(nullptr, IDC_HAND));
+            if (LOWORD(lp) == HTCLIENT) {
+                // 悬停在可点元素上是手型，空白处是"可拖动"光标
+                SetCursor(LoadCursor(nullptr,
+                                     hoverId_ != kPanelNone ? IDC_HAND : IDC_SIZEALL));
                 return TRUE;
             }
             break;
@@ -1134,11 +1273,31 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (hit != kPanelNone) {
                 pressId_ = hit;
                 paint();  // 按下态：元素高亮加深
+            } else {
+                // 按住空白处 / 页头 / 侧栏空白：开始拖动面板换位置
+                draggingPanel_ = true;
+                dragMoved_ = false;
+                pressId_ = kPanelNone;
+                GetCursorPos(&dragCursorStart_);
+                dragStartX_ = posX_;
+                dragStartY_ = targetPosY_;
             }
             return 0;
         }
 
         case WM_LBUTTONUP: {
+            if (draggingPanel_) {
+                draggingPanel_ = false;
+                if (dragMoved_) {
+                    manualPos_ = true;
+                    manualX_ = posX_;
+                    manualY_ = targetPosY_;
+                    savePanelPos();
+                }
+                dragMoved_ = false;
+                paint();
+                return 0;
+            }
             const int x = static_cast<short>(LOWORD(lp));
             const int y = static_cast<short>(HIWORD(lp));
             int hit = kPanelNone;
