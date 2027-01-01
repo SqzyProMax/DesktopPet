@@ -8,9 +8,34 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include "FileUtil.h"
+
 #include <string>
 
 namespace pet {
+
+// URL 查询串百分号编码（UTF-8 字节，空格编码为 %20）
+inline std::string urlEncodeUtf8(const std::wstring& s) {
+    const std::string utf8 = toUtf8(s);
+    static const char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(utf8.size() * 3);
+    for (const unsigned char c : utf8) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~') {
+            out += static_cast<char>(c);
+        } else {
+            out += '%';
+            out += kHex[c >> 4];
+            out += kHex[c & 0x0F];
+        }
+    }
+    return out;
+}
+
+inline std::wstring urlEncodeW(const std::wstring& s) {
+    return fromUtf8(urlEncodeUtf8(s));
+}
 
 inline std::string httpGetSync(const std::wstring& url, bool& ok) {
     ok = false;

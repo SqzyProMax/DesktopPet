@@ -17,7 +17,6 @@
 #include <ctime>
 #include <cwchar>
 #include <thread>
-#include <winhttp.h>
 
 namespace pet {
 namespace {
@@ -36,25 +35,6 @@ uint32_t nextRng(uint32_t& state) {
 // 免费在线翻译（MyMemory，无需 API Key）：同步 GET，只在后台线程里调用
 // httpGetSync / toUtf8 / fromUtf8 已提到 include/HttpUtil.h 与 include/FileUtil.h
 // ---------------------------------------------------------------------------
-
-// URL 查询串百分号编码（UTF-8 字节）
-std::string urlEncodeUtf8(const std::wstring& s) {
-    const std::string utf8 = toUtf8(s);
-    static const char kHex[] = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(utf8.size() * 3);
-    for (const unsigned char c : utf8) {
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-            c == '-' || c == '_' || c == '.' || c == '~') {
-            out += static_cast<char>(c);
-        } else {
-            out += '%';
-            out += kHex[c >> 4];
-            out += kHex[c & 0x0F];
-        }
-    }
-    return out;
-}
 
 // 从 JSON 回复里提取某个字符串字段（兼容 \" \n \uXXXX 转义）
 std::wstring jsonExtractField(const std::string& body, const char* key) {

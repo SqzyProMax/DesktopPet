@@ -763,24 +763,25 @@ void drawSidebar(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float c
 
     // 底部：时钟 + 状态区 + 小齿轮（插件开关弹层入口）
     const float bottomY = cardY + cardH;
+    auto drawGear = [&](float gx, float gy, float iconSize) {
+        const bool hover = m.hoverId == kPanelGear;
+        const bool press = m.pressId == kPanelGear;
+        if (m.drawerOpen || hover || press) {
+            Gdiplus::SolidBrush gbg(m.drawerOpen ? rgba(52, 255, 255, 255)
+                                                  : rgba(press ? 44 : 24, 255, 255, 255));
+            g.FillEllipse(&gbg, gx, gy, 24.0f, 24.0f);
+        }
+        drawIcon(g, kIconGear, gx + 12.0f, gy + 12.0f, iconSize,
+                 m.drawerOpen || hover ? kWhite : kSideMuted, 1.5f);
+        pushHit(hits, kPanelGear, gx - 2.0f, gy - 2.0f, 28.0f, 28.0f);
+    };
     if (compact) {
         // 紧凑侧栏底部：分隔线 + 居中小时钟 + 居中齿轮
         g.DrawLine(&divider, cardX + 12.0f, bottomY - 58.0f, cardX + kSideW - 12.0f,
                    bottomY - 58.0f);
         text(g, m.clock, cardX + kSideW * 0.5f, bottomY - 44.0f, 13.0f, kWhite, true, 1,
              true);
-        const bool hover = m.hoverId == kPanelGear;
-        const bool press = m.pressId == kPanelGear;
-        const float gx = cardX + (kSideW - 24.0f) * 0.5f;
-        const float gy = bottomY - 32.0f;
-        if (m.drawerOpen || hover || press) {
-            Gdiplus::SolidBrush gbg(m.drawerOpen ? rgba(52, 255, 255, 255)
-                                                  : rgba(press ? 44 : 24, 255, 255, 255));
-            g.FillEllipse(&gbg, gx, gy, 24.0f, 24.0f);
-        }
-        drawIcon(g, kIconGear, gx + 12.0f, gy + 12.0f, 14.0f,
-                 m.drawerOpen || hover ? kWhite : kSideMuted, 1.5f);
-        pushHit(hits, kPanelGear, gx - 2.0f, gy - 2.0f, 28.0f, 28.0f);
+        drawGear(cardX + (kSideW - 24.0f) * 0.5f, bottomY - 32.0f, 14.0f);
         return;
     }
 
@@ -791,20 +792,7 @@ void drawSidebar(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float c
     text(g, m.dateLine, cardX + 16.0f, bottomY - 34.0f, 10.5f, kSideMuted, false, 0, true);
 
     // 小齿轮：底部时钟行右侧，点开插件开关弹层
-    {
-        const bool hover = m.hoverId == kPanelGear;
-        const bool press = m.pressId == kPanelGear;
-        const float gx = cardX + kSideW - 34.0f;
-        const float gy = bottomY - 58.0f;
-        if (m.drawerOpen || hover || press) {
-            Gdiplus::SolidBrush gbg(m.drawerOpen ? rgba(52, 255, 255, 255)
-                                                  : rgba(press ? 44 : 24, 255, 255, 255));
-            g.FillEllipse(&gbg, gx, gy, 24.0f, 24.0f);
-        }
-        drawIcon(g, kIconGear, gx + 12.0f, gy + 12.0f, 15.0f,
-                 m.drawerOpen || hover ? kWhite : kSideMuted, 1.5f);
-        pushHit(hits, kPanelGear, gx - 2.0f, gy - 2.0f, 28.0f, 28.0f);
-    }
+    drawGear(cardX + kSideW - 34.0f, bottomY - 58.0f, 15.0f);
 
     // 状态行：只留 CPU / 内存，控制长度不溢出侧栏；监控关掉时显示「运行中」
     Gdiplus::SolidBrush dot(rgba(255, 52, 211, 153));
@@ -822,22 +810,22 @@ void drawSidebar(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float c
 // ---------------------------------------------------------------------------
 // 页头（带页面主题色竖条）
 // ---------------------------------------------------------------------------
-void pageTheme(PanelView view, Gdiplus::Color& a, Gdiplus::Color& b, const wchar_t*& sub) {
+void pageTheme(PanelView view, Gdiplus::Color& a, Gdiplus::Color& b) {
     switch (view) {
         case PanelView::Overview:
-            a = kIndigo; b = rgba(255, 129, 140, 248); sub = L"今天也要高效一点";
+            a = kIndigo; b = rgba(255, 129, 140, 248);
             break;
         case PanelView::Tasks:
-            a = kSky; b = rgba(255, 56, 189, 248); sub = L"点击任务右侧「去做」直接执行对应动作";
+            a = kSky; b = rgba(255, 56, 189, 248);
             break;
         case PanelView::Focus:
-            a = kViolet; b = rgba(255, 167, 139, 250); sub = L"番茄工作法，到点用气泡安静提醒";
+            a = kViolet; b = rgba(255, 167, 139, 250);
             break;
         case PanelView::Word:
-            a = kEmerald; b = rgba(255, 52, 211, 153); sub = L"每天多认识一个词，顺手就能记住";
+            a = kEmerald; b = rgba(255, 52, 211, 153);
             break;
         case PanelView::Tools:
-            a = rgba(255, 245, 158, 11); b = rgba(255, 251, 191, 36); sub = L"常用程序与内置页面，一键直达";
+            a = rgba(255, 245, 158, 11); b = rgba(255, 251, 191, 36);
             break;
     }
 }
@@ -861,24 +849,23 @@ void drawHeader(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float ca
             break;
         case PanelView::Tasks:
             title = L"今日任务";
-            sub = L"点击任务右侧「去做」直接执行对应动作";
+           
             break;
         case PanelView::Focus:
             title = L"专注与提醒";
-            sub = L"番茄工作法，到点用气泡安静提醒";
+           
             break;
         case PanelView::Word:
             title = L"每日一词";
-            sub = L"每天多认识一个词，顺手就能记住";
+           
             break;
         case PanelView::Tools:
             title = L"快捷工具";
-            sub = L"常用程序与内置页面，一键直达";
+           
             break;
     }
     Gdiplus::Color ta, tb;
-    const wchar_t* unusedSub = L"";
-    pageTheme(m.view, ta, tb, unusedSub);
+    pageTheme(m.view, ta, tb);
 
     // 主题色圆角竖条
     fillRoundGradient(g, x, cy - 11.0f, 4.0f, 22.0f, 2.0f, ta, tb, false);

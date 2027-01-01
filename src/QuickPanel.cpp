@@ -3,11 +3,10 @@
 #include "BuiltinPlugins.h"
 #include "DesktopPet.h"
 #include "FileUtil.h"
+#include "HttpUtil.h"
 #include "PetWords.h"
 #include "UiScale.h"
 #include "Win32LayeredWindow.h"
-
-#include <shlobj.h>
 
 #include <cmath>
 
@@ -84,30 +83,6 @@ int inferAction(const std::wstring& text) {
     if (containsAny(text, {L"休息", L"起身", L"活动", L"拉伸"})) return kTaskActionBreak;
     if (containsAny(text, {L"学习", L"工作", L"写代码", L"编程"})) return kTaskActionFocus;
     return kTaskActionNone;
-}
-
-std::wstring urlEncode(const std::wstring& s) {
-    const int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()),
-                                      nullptr, 0, nullptr, nullptr);
-    if (n <= 0) return L"";
-    std::string bytes(static_cast<size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), bytes.data(), n,
-                        nullptr, nullptr);
-    static const wchar_t* kHex = L"0123456789ABCDEF";
-    std::wstring out;
-    for (unsigned char c : bytes) {
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-            c == '-' || c == '_' || c == '.' || c == '~') {
-            out.push_back(static_cast<wchar_t>(c));
-        } else if (c == ' ') {
-            out.push_back(L'+');
-        } else {
-            out.push_back(L'%');
-            out.push_back(kHex[(c >> 4) & 0xF]);
-            out.push_back(kHex[c & 0xF]);
-        }
-    }
-    return out;
 }
 
 bool copyTextToClipboard(const std::wstring& s) {
@@ -911,7 +886,7 @@ void QuickPanel::openUrl(const std::wstring& url) {
 }
 
 void QuickPanel::launchBrowserSearch(const std::wstring& query) {
-    openUrl(L"https://www.bing.com/search?q=" + urlEncode(query));
+    openUrl(L"https://www.bing.com/search?q=" + urlEncodeW(query));
 }
 
 void QuickPanel::copyWordToClipboard() {
@@ -1178,7 +1153,7 @@ void QuickPanel::handleClick(int id) {
             const WordEntry* words = wordList(count);
             if (count == 0 || wordIndex_ >= count) return;
             openUrl(L"https://dict.youdao.com/result?word=" +
-                    urlEncode(words[wordIndex_].word) + L"&lang=en");
+                    urlEncodeW(words[wordIndex_].word) + L"&lang=en");
             return;
         }
         case kPanelQuickWeChat:

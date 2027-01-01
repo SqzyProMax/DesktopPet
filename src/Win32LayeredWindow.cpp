@@ -11,6 +11,7 @@
 
 #include <shlobj.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -27,27 +28,8 @@ constexpr uint64_t kWaterIntervalMs = 45ull * 60ull * 1000ull;  // 喝水提醒�
 constexpr uint64_t kSitIntervalMs = 60ull * 60ull * 1000ull;    // 久坐提醒间隔
 constexpr uint64_t kFocusMs = 25ull * 60ull * 1000ull;          // 专注计时 25 分钟
 
-std::wstring pluginDataDir() {
-    wchar_t base[MAX_PATH]{};
-    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, base))) {
-        std::wstring dir = std::wstring(base) + L"\\DesktopPet";
-        SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
-        return dir;
-    }
-    return L".";
-}
-
-float clampf(float v, float lo, float hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
-}
-
 std::wstring logPath() {
-    wchar_t modulePath[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
-    std::wstring p(modulePath);
-    const size_t slash = p.find_last_of(L"\\/");
-    if (slash != std::wstring::npos) p.resize(slash + 1);
-    return p + L"DesktopPet_error.log";
+    return exeDir() + L"DesktopPet_error.log";
 }
 
 void writeDiag(const std::string& line) {
@@ -232,7 +214,7 @@ bool Win32LayeredWindow::create(int x, int y) {
 
     // 插件宿主：注册内置插件 + 扫描 plugins/*.dll，加载启停状态
     plugins_ = std::make_unique<PluginHost>();
-    plugins_->init(this, &pet_, pluginDataDir());
+    plugins_->init(this, &pet_, localDataDir());
 
     // 监听系统剪贴板变化（剪贴板插件用；插件停用时消息会被忽略）
     AddClipboardFormatListener(hwnd_);
@@ -314,8 +296,8 @@ void Win32LayeredWindow::updateLookAtCursor() {
     const float cx = static_cast<float>(pos_.x) + static_cast<float>(uiPx(DesktopPet::kWidth * 0.5f));
     const float cy = static_cast<float>(pos_.y) + static_cast<float>(uiPx(DesktopPet::kHeight * 0.55f));
     const float kRange = 420.0f * s;
-    pet_.setLook({clampf((static_cast<float>(cur.x) - cx) / kRange, -1.0f, 1.0f),
-                  clampf((static_cast<float>(cur.y) - cy) / kRange, -1.0f, 1.0f)});
+    pet_.setLook({std::clamp((static_cast<float>(cur.x) - cx) / kRange, -1.0f, 1.0f),
+                  std::clamp((static_cast<float>(cur.y) - cy) / kRange, -1.0f, 1.0f)});
 }
 
 void Win32LayeredWindow::sayLine(const std::wstring& text, uint32_t durationMs) {

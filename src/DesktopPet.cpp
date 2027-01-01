@@ -22,10 +22,6 @@ constexpr uint32_t kDozeMs = 2200;
 constexpr uint32_t kPeekMs = 1300;
 constexpr uint32_t kHopMs = 900;
 
-float clampf(float v, float lo, float hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
-}
-
 float smoothStep(float t) {
     return t * t * (3.0f - 2.0f * t);
 }
@@ -166,7 +162,7 @@ void DesktopPet::beginDrag(Vec2 local, Vec2 screen) {
 
 void DesktopPet::updateDrag(float deltaX) {
     // 横向拖得越快，身体倾斜越明显，上限 ±14 度
-    dragTilt_ = clampf(dragTilt_ - deltaX * 0.6f, -14.0f, 14.0f);
+    dragTilt_ = std::clamp(dragTilt_ - deltaX * 0.6f, -14.0f, 14.0f);
     computeFrame();
 }
 
@@ -207,8 +203,8 @@ void DesktopPet::say(const std::wstring& text, uint32_t durationMs) {
 }
 
 void DesktopPet::setLook(Vec2 look) {
-    lookTargetX_ = clampf(look.x, -1.0f, 1.0f);
-    lookTargetY_ = clampf(look.y, -1.0f, 1.0f);
+    lookTargetX_ = std::clamp(look.x, -1.0f, 1.0f);
+    lookTargetY_ = std::clamp(look.y, -1.0f, 1.0f);
 }
 
 void DesktopPet::playCheer() {
@@ -252,7 +248,7 @@ void DesktopPet::endPetting() {
 }
 
 void DesktopPet::setSleepiness(float s) {
-    sleepiness_ = clampf(s, 0.0f, 1.0f);
+    sleepiness_ = std::clamp(s, 0.0f, 1.0f);
 }
 
 void DesktopPet::setOutfit(int outfit) {
@@ -386,7 +382,7 @@ void DesktopPet::computeExiting(float t, PetFrame& out) {
         out.tiltDeg = 11.0f * std::sin(u * 3.0f * kPi) * (1.0f - 0.2f * u);
         out.jumpOffset = 10.0f * std::sin(kPi * u);
     } else {
-        const float u = clampf((t - kWaveEnd) / (1.0f - kWaveEnd), 0.0f, 1.0f);
+        const float u = std::clamp((t - kWaveEnd) / (1.0f - kWaveEnd), 0.0f, 1.0f);
         const float ease = smoothStep(u);
         out.scale = 1.0f - 0.93f * ease;
         // 挥手阶段结束时 jumpOffset 已回到 0，这里不再赋值，避免缩小瞬间又弹一下
@@ -452,22 +448,22 @@ void DesktopPet::computeFrame() {
 
     // 气泡台词：12% 时间弹出回弹，最后 18% 时间淡出
     if (bubbleActive_ && !bubbleText_.empty()) {
-        const float p = clampf(
+        const float p = std::clamp(
             static_cast<float>(bubbleMs_) / static_cast<float>(bubbleDurationMs_),
             0.0f, 1.0f);
-        const float fadeIn = clampf(p / 0.12f, 0.0f, 1.0f);
-        const float fadeOut = clampf((1.0f - p) / 0.18f, 0.0f, 1.0f);
+        const float fadeIn = std::clamp(p / 0.12f, 0.0f, 1.0f);
+        const float fadeOut = std::clamp((1.0f - p) / 0.18f, 0.0f, 1.0f);
         target.bubbleText = bubbleText_.c_str();
         target.bubbleAlpha = std::min(fadeIn, fadeOut);
         target.bubbleScale = 0.86f + 0.14f * smoothStep(fadeIn);
     }
 
     if (state_ == PetState::Feedback) {
-        const float t = clampf(
+        const float t = std::clamp(
             static_cast<float>(feedbackMs_) / reactionDurationMs_, 0.0f, 1.0f);
         computeFeedback(t, target);
     } else if (state_ == PetState::Exiting) {
-        const float t = clampf(static_cast<float>(exitMs_) / kExitMs, 0.0f, 1.0f);
+        const float t = std::clamp(static_cast<float>(exitMs_) / kExitMs, 0.0f, 1.0f);
         computeExiting(t, target);
     }
 

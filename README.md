@@ -31,7 +31,7 @@
 - **高 DPI 原生清晰**：进程启用 Per-Monitor V2 DPI 感知，按主屏 DPI（1.0 / 1.25 / 1.5 / 2.0）把所有界面放大到物理像素重新绘制；桌宠画布、气泡台词、面板文字与图标都是原生像素渲染，不再被系统当作位图拉伸而发糊
 - **多彩语义配色**：深靛蓝渐变侧栏配白色文字；待办靛蓝 / 专注紫 / 单词翠绿三张统计卡，8 种任务动作各自彩色标签，12 个快捷工具各有专属色，快捷入口与图标带浅色徽章
 - **安静有质感的桌宠**：呼吸、眨眼点头、轻微摆动、视线与身体微微朝向鼠标（Live2D 风格程序化绑定）、地面柔和投影、待机时偶尔闪烁的几颗小星光、白色圆角气泡台词（气泡尾巴紧贴头顶，就近弹出）
-- **原生 Win32，零第三方依赖**：只用 Windows SDK 自带的 `user32` / `gdi32` / `gdiplus` / `shell32` / `advapi32`，单个 exe 约 450 KB
+- **原生 Win32，零第三方依赖**：只用 Windows SDK 自带的 `user32` / `gdi32` / `gdiplus` / `shell32` / `advapi32` / `winhttp`，单个 exe 约 580 KB
 - **真·透明窗口**：`WS_EX_LAYERED` + `UpdateLayeredWindow(AC_SRC_ALPHA)` + 预乘 Alpha 32 位 DIB 画布，边缘平滑不发黑
 - **始终置顶、不抢焦点**：`WS_EX_TOPMOST` + `WS_EX_TOOLWINDOW` + `WS_EX_NOACTIVATE`，不出现在任务栏，点击不打断正在用的软件
 - **无弹窗的告别**：右键直接播放「挥手 + 小跳 → 轻轻缩小消失 → 飘着爱心说再见」的退出动画
@@ -216,7 +216,7 @@ DesktopPet/
 
 ## 🔨 编译
 
-只依赖 **Windows SDK**（`gdiplus.lib`、`user32.lib`、`gdi32.lib`、`shell32.lib`、`advapi32.lib`），零第三方库。
+只依赖 **Windows SDK**（`gdiplus.lib`、`user32.lib`、`gdi32.lib`、`shell32.lib`、`advapi32.lib`、`winhttp.lib`），零第三方库。
 
 ### MSVC（Visual Studio Developer Command Prompt）
 
@@ -231,7 +231,7 @@ cl /std:c++17 /EHsc /O2 /utf-8 ^
    src\PluginHost.cpp src\Plugins.cpp ^
    build\DesktopPet.res ^
    /Fe:DesktopPet.exe ^
-   /link /SUBSYSTEM:WINDOWS gdiplus.lib user32.lib gdi32.lib shell32.lib advapi32.lib
+   /link /SUBSYSTEM:WINDOWS gdiplus.lib user32.lib gdi32.lib shell32.lib advapi32.lib winhttp.lib
 ```
 
 > `rc` 那步是为了把应用图标嵌进 exe；不跑也能编译，只是 exe 会用默认图标。
@@ -247,7 +247,7 @@ g++ -std=c++17 -O2 -mwindows -Iinclude \
     src/PetProfile.cpp src/InputBox.cpp \
     src/PluginHost.cpp src/Plugins.cpp \
     build/DesktopPet.res.o \
-    -o DesktopPet.exe -lgdiplus -luser32 -lgdi32 -lshell32 -ladvapi32
+    -o DesktopPet.exe -lgdiplus -luser32 -lgdi32 -lshell32 -ladvapi32 -lwinhttp
 ```
 
 ### CMake（或直接用 VS 打开文件夹）
@@ -275,8 +275,8 @@ git push origin v3.1.0
 **本地手动打包**（可选）：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version 3.0.0
-# 产物：dist/DesktopPet-3.0.0-win-x64.zip
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Version 3.5.0
+# 产物：dist/DesktopPet-3.5.0-win-x64.zip
 ```
 
 - `.gitignore` 已忽略 `build/`、`dist/`、`DesktopPet.exe`，二进制通过 **Releases** 分发
@@ -372,7 +372,7 @@ v3.3 把面板收敛为 **5 页**（概览 / 今日任务 / 专注提醒 / 每�
 2. 编译成 DLL 丢进 `plugins/` 文件夹（与安装目录同级或程序目录）
 3. 重启程序，在齿轮弹层里开启
 
-完整示例见 `plugins/ExamplePlugin.cpp`（一只会自己散步、随机说话的影子桌宠）。SDK 走 C ABI + 版本号，主程序升级不破坏旧插件。
+完整示例见 `plugins/ExamplePlugin.cpp`（每 90 秒冒泡讲一条冷知识的「冷知识广播」插件）。SDK 走 C ABI + 版本号，主程序升级不破坏旧插件。
 
 
 ## 🌸 v3.5 情感版 · 让她更像「住在桌面上」的小家伙
