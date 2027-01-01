@@ -2,6 +2,7 @@
 
 #include "BuiltinPlugins.h"
 #include "DesktopPet.h"
+#include "FileUtil.h"
 #include "PetWords.h"
 #include "UiScale.h"
 #include "Win32LayeredWindow.h"
@@ -26,111 +27,6 @@ constexpr UINT_PTR kPanelPaintIntervalMs = 40;   // 动画帧 tick（Esc/外部�
 constexpr uint64_t kPanelRippleMs = 300;        // 点击涟漪时长
 constexpr uint64_t kPanelOpenAnimMs = 180;      // 面板入场淡入 + 上滑时长
 
-std::wstring exeDir() {
-    wchar_t buf[MAX_PATH]{};
-    const DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
-    std::wstring p(buf, n);
-    const size_t slash = p.find_last_of(L"\\/");
-    if (slash != std::wstring::npos) p.resize(slash + 1);
-    return p;
-}
-
-
-std::wstring localDataDir() {
-    wchar_t base[MAX_PATH]{};
-    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, base))) {
-        return exeDir();
-    }
-    std::wstring dir = std::wstring(base) + L"\\DesktopPet";
-    SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
-    return dir;
-}
-
-
-bool fileExists(const std::wstring& path) {
-    const DWORD attr = GetFileAttributesW(path.c_str());
-    return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
-}
-
-std::string readFileBytes(const std::wstring& path) {
-    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return {};
-    std::string out;
-    char buf[4096];
-    DWORD got = 0;
-    while (ReadFile(h, buf, sizeof(buf), &got, nullptr) && got > 0) {
-        out.append(buf, got);
-    }
-    CloseHandle(h);
-    return out;
-}
-
-std::wstring readTextFile(const std::wstring& path) {
-    std::string bytes = readFileBytes(path);
-    if (bytes.size() >= 3 && static_cast<unsigned char>(bytes[0]) == 0xEF &&
-        static_cast<unsigned char>(bytes[1]) == 0xBB &&
-        static_cast<unsigned char>(bytes[2]) == 0xBF) {
-        bytes.erase(0, 3);
-    }
-    if (bytes.empty()) return L"";
-    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(),
-                                static_cast<int>(bytes.size()), nullptr, 0);
-    UINT cp = CP_UTF8;
-    DWORD flags = MB_ERR_INVALID_CHARS;
-    if (n <= 0) {  // 不是 UTF-8 就按系统 ANSI 读，兼容记事本旧格式
-        cp = CP_ACP;
-        flags = 0;
-        n = MultiByteToWideChar(cp, flags, bytes.data(),
-                                static_cast<int>(bytes.size()), nullptr, 0);
-    }
-    if (n <= 0) return L"";
-    std::wstring out(static_cast<size_t>(n), L'\0');
-    MultiByteToWideChar(cp, flags, bytes.data(), static_cast<int>(bytes.size()),
-                        out.data(), n);
-    return out;
-}
-
-bool writeTextFile(const std::wstring& path, const std::wstring& text) {
-    const int n = WideCharToMultiByte(CP_UTF8, 0, text.data(),
-                                      static_cast<int>(text.size()), nullptr, 0,
-                                      nullptr, nullptr);
-    if (n < 0) return false;
-    std::string bytes(static_cast<size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-                        bytes.data(), n, nullptr, nullptr);
-    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    const unsigned char bom[3] = {0xEF, 0xBB, 0xBF};
-    DWORD written = 0;
-    WriteFile(h, bom, 3, &written, nullptr);
-    WriteFile(h, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
-    CloseHandle(h);
-    return true;
-}
-
-std::wstring trim(const std::wstring& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && (s[a] == L' ' || s[a] == L'\t' || s[a] == L'\r' || s[a] == L'\n')) ++a;
-    while (b > a && (s[b - 1] == L' ' || s[b - 1] == L'\t' || s[b - 1] == L'\r' || s[b - 1] == L'\n')) --b;
-    return s.substr(a, b - a);
-}
-
-std::vector<std::wstring> splitLines(const std::wstring& text) {
-    std::vector<std::wstring> lines;
-    size_t start = 0;
-    while (start <= text.size()) {
-        size_t pos = text.find(L'\n', start);
-        if (pos == std::wstring::npos) {
-            if (start < text.size()) lines.push_back(text.substr(start));
-            break;
-        }
-        lines.push_back(text.substr(start, pos - start));
-        start = pos + 1;
-    }
-    return lines;
-}
 
 std::wstring greetingForHour(int hour) {
     if (hour >= 5 && hour < 9) return L"早安";

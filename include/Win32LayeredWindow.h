@@ -68,6 +68,21 @@ private:
     // 这样角色能真正贴到屏幕边缘与角落（也防止拖丢）
     void clampWindowToBody(int& x, int& y) const;
 
+    // ---- v3.5 情感版 ----
+    // 带称呼的台词：自动把「主人」替换成用户设置的称呼（C4 记得你）
+    void sayLine(const std::wstring& text, uint32_t durationMs = 2600);
+    // 每 tick 的情感调度：作息眼皮/节日装扮/当日问候/生日彩蛋/天气拉取
+    void updateEmotion();
+    // 当日首次问候：清晨问早、深夜劝睡、生日彩蛋、相伴天数里程碑
+    void applyDailyGreeting(int ymd);
+    // B5 天气：后台线程拉 wttr.in（免 Key），PostMessage 回主线程
+    void startWeatherCheck();
+    void handleWeatherResult(const std::wstring& line);
+    // C4 录入：称呼 / 生日（小输入框），「忘记我」清空档案
+    void promptUserName();
+    void promptBirthday();
+    void forgetMe();
+
     friend class QuickPanel;
 
     // 系统托盘图标与右键菜单
@@ -100,6 +115,19 @@ private:
     POINT downScreen_{0, 0};
     POINT downWindow_{0, 0};
 
+    // ---- v3.5 情感版：摸头杀（A2）----
+    // 按在头顶不立即拖拽：横向轻移=抚摸，纵向大位移=拎起，没怎么动=单击
+    bool pendingPetting_ = false;
+    bool pettingActive_ = false;
+    int petLastScreenX_ = 0;
+
+    // ---- v3.5 情感版：作息/装扮/天气 ----
+    int lastGreetYmd_ = 0;      // 已做过当日问候的日期 YYYYMMDD
+    int currentOutfit_ = -1;    // 装扮缓存（变化才重绘）
+    std::wstring weatherLine_;  // 最近一次天气 "Sunny +12°C"
+    std::wstring weatherSaidKey_;  // 已气泡提醒过的天气状态（同状态不重复说）
+    uint64_t nextWeatherCheckMs_ = 0;
+
     NOTIFYICONDATAW nid_{};
     bool trayAdded_ = false;
     bool paused_ = false;
@@ -120,6 +148,7 @@ private:
     static constexpr UINT kTimerId = 1;
     static constexpr UINT kTrayMsg = WM_APP + 1;
     static constexpr UINT kAppMsgAiDone = WM_APP + 3;  // lp = new std::wstring, wp = 来源(0聊天/1剪贴板)
+    static constexpr UINT kAppMsgWeatherDone = WM_APP + 4;  // lp = new std::wstring, wp = 1 成功
     static constexpr int kDragThreshold = 5;
 
     static constexpr UINT kMenuPause = 1001;
@@ -131,6 +160,10 @@ private:
     static constexpr UINT kMenuFocus = 1007;
     static constexpr UINT kMenuShot = 1008;      // 快捷截图
     static constexpr UINT kMenuSettings = 1009;  // 插件开关（打开面板并展开弹层）
+    // v3.5 情感版：「关于我」子菜单
+    static constexpr UINT kMenuSetName = 1010;     // 告诉她怎么称呼你
+    static constexpr UINT kMenuSetBirthday = 1011; // 告诉她你的生日
+    static constexpr UINT kMenuForget = 1012;      // 忘记我（清空档案）
 };
 
 // 桌宠默认的「家」位置（窗口左上角坐标）：角色本体贴在工作区右下角。

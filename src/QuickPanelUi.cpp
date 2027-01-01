@@ -1,5 +1,6 @@
 #include "QuickPanelUi.h"
 
+#include "PetProfile.h"
 #include "UiScale.h"
 
 #include <algorithm>
@@ -674,7 +675,10 @@ void drawSidebar(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float c
     }
     if (!compact) {
         text(g, L"桌宠助手", cardX + 51.0f, cardY + 25.0f, 13.5f, kWhite, true, 0, true);
-        text(g, L"v3.3 · 精简版", cardX + 51.0f, cardY + 42.0f, 10.0f, kSideMuted, false, 0,
+        // C1 相伴天数：版本行换成「相伴 N 天」——比版本号更有温度
+        text(g, L"♥ 相伴 " + std::to_wstring(PetProfile::instance().daysTogether()) +
+                    L" 天",
+             cardX + 51.0f, cardY + 42.0f, 10.0f, kSideMuted, false, 0,
              true);
     }
 

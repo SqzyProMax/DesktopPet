@@ -15,6 +15,12 @@ constexpr uint32_t kJumpMs = 760;
 constexpr uint32_t kWiggleMs = 820;
 constexpr uint32_t kHeartsMs = 1000;
 constexpr uint32_t kExitMs = 1050;
+// v3.5 情感版：摸头持续上限（正常由松手结束）与待机小动作时长
+constexpr uint32_t kPurrMaxMs = 30000;
+constexpr uint32_t kStretchMs = 1500;
+constexpr uint32_t kDozeMs = 2200;
+constexpr uint32_t kPeekMs = 1300;
+constexpr uint32_t kHopMs = 900;
 
 float clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -28,6 +34,7 @@ float smoothStep(float t) {
 
 DesktopPet::DesktopPet(std::unique_ptr<IPetRenderer> renderer)
     : renderer_(std::move(renderer)) {
+    nextGestureMs_ = 14000u;  // 启动先安静 14 秒，第一个随机待机小动作稍后到来
     computeFrame();
 }
 
@@ -60,9 +67,27 @@ void DesktopPet::startReaction(Reaction reaction) {
         case Reaction::Hearts:
             reactionDurationMs_ = kHeartsMs;
             break;
+        case Reaction::Purr:            // 摸头：持续型，不设自然结束
+            reactionDurationMs_ = kPurrMaxMs;
+            break;
+        case Reaction::Stretch:         // E2 待机小动作：各自有自然时长
+            reactionDurationMs_ = kStretchMs;
+            break;
+        case Reaction::Doze:
+            reactionDurationMs_ = kDozeMs;
+            break;
+        case Reaction::Peek:
+            reactionDurationMs_ = kPeekMs;
+            break;
+        case Reaction::Hop:
+            reactionDurationMs_ = kHopMs;
+            break;
     }
     state_ = PetState::Feedback;
     feedbackMs_ = 0;
+    // 播完/打断这个动作后，再等 18~45 秒才会随机安排下一个待机小动作
+    nextGestureMs_ =
+        elapsedMs_ + 18000u + (nextRandom() % 27000u);
 }
 
 void DesktopPet::tick() {
@@ -87,13 +112,28 @@ void DesktopPet::tick() {
     lookY_ += (lookTargetY_ - lookY_) * 0.16f;
 
     if (state_ == PetState::Feedback) {
-        feedbackMs_ += kTickMs;
-        if (feedbackMs_ >= reactionDurationMs_) {
-            feedbackMs_ = 0;
-            state_ = PetState::Idle;
+        if (reaction_ == Reaction::Purr) {
+            // 摸头是持续型动作：只要还在摸就一直保持，由 endPetting 结束
+            petMs_ += kTickMs;
+            if (petMs_ >= reactionDurationMs_) endPetting();  // 兜底：摸太久自动放开
+        } else {
+            feedbackMs_ += kTickMs;
+            if (feedbackMs_ >= reactionDurationMs_) {
+                feedbackMs_ = 0;
+                state_ = PetState::Idle;
+            }
         }
     } else if (state_ == PetState::Exiting) {
         exitMs_ += kTickMs;
+    } else if (state_ == PetState::Idle) {
+        // E2 待机小动作库：安静一会儿后随机做个小动作（伸懒腰/打盹/仰望/小跳/摇摆）
+        if (elapsedMs_ >= nextGestureMs_) {
+            const uint32_t pick = nextRandom() % 5u;
+            const Reaction gesture[] = {Reaction::Stretch, Reaction::Doze,
+                                        Reaction::Peek, Reaction::Hop,
+                                        Reaction::Wiggle};
+            startReaction(gesture[pick]);
+        }
     }
 
     // 拖动倾斜会慢慢回正，让手感有点弹性
@@ -177,6 +217,52 @@ void DesktopPet::playCheer() {
     computeFrame();
 }
 
+bool DesktopPet::isHeadArea(float localX, float localY) const {
+    // 换算回 160x160 虚拟坐标：头部 = 身体椭圆上半 + 两只耳朵的范围
+    const float vx = (localX - DesktopPet::kAnchorX) / 1.45f + 80.0f;
+    const float vy = (localY - DesktopPet::kAnchorY) / 1.45f + 152.0f;
+    return vx >= 42.0f && vx <= 118.0f && vy >= 38.0f && vy <= 96.0f;
+}
+
+void DesktopPet::beginPetting() {
+    if (state_ == PetState::Exiting) return;
+    reaction_ = Reaction::Purr;
+    reactionDurationMs_ = kPurrMaxMs;
+    petMs_ = 0;
+    petPhase_ = 0.0f;
+    state_ = PetState::Feedback;
+    feedbackMs_ = 0;
+    computeFrame();
+}
+
+void DesktopPet::updatePetting(float deltaX) {
+    if (state_ != PetState::Feedback || reaction_ != Reaction::Purr) return;
+    petPhase_ += deltaX;  // 横向位移累积成「蹭蹭」的摆动相位
+    if (petMs_ < 260) petMs_ = 260;  // 一摸就给反应，不等动画爬坡
+    computeFrame();
+}
+
+void DesktopPet::endPetting() {
+    if (state_ == PetState::Feedback && reaction_ == Reaction::Purr) {
+        state_ = PetState::Idle;
+        feedbackMs_ = 0;
+        nextGestureMs_ = elapsedMs_ + 6000u + (nextRandom() % 12000u);
+        computeFrame();
+    }
+}
+
+void DesktopPet::setSleepiness(float s) {
+    sleepiness_ = clampf(s, 0.0f, 1.0f);
+}
+
+void DesktopPet::setOutfit(int outfit) {
+    outfit_ = outfit;
+}
+
+void DesktopPet::setMood(int mood) {
+    mood_ = mood;
+}
+
 void DesktopPet::nudgeTyping() {
     pulseMs_ = 140;
 }
@@ -249,6 +335,46 @@ void DesktopPet::computeFeedback(float t, PetFrame& out) {
             out.hearts = t;
             break;
         }
+        case Reaction::Purr: {
+            // A2 摸头呼噜：闭眼左右蹭蹭 + 身体轻轻起伏 + 爱心周期飘
+            out.tiltDeg = 5.5f * std::sin(petPhase_ * 0.11f);
+            out.squash = 1.0f + 0.045f * std::sin(static_cast<float>(petMs_) * 0.009f);
+            const float hc = static_cast<float>(petMs_ % 1300u) / 1300.0f;
+            out.hearts = hc * 0.75f;
+            break;
+        }
+        case Reaction::Stretch: {
+            // E2 伸懒腰：后半段往上抻一下再软软落下
+            if (t < 0.55f) {
+                const float u = t / 0.55f;
+                out.squash = 1.0f - 0.10f * smoothStep(u);  // 先蹲一下
+            } else {
+                const float u = (t - 0.55f) / 0.45f;
+                const float wave = std::sin(kPi * u);
+                out.squash = 1.0f + 0.16f * wave;
+                out.jumpOffset = 14.0f * wave;
+                out.tiltDeg = -3.0f * wave;
+            }
+            break;
+        }
+        case Reaction::Doze: {
+            // E2 打盹点头：闭着眼睛点两下头（squash 轻压 + 前倾）
+            out.tiltDeg = 4.0f * std::sin(t * 2.0f * kPi);
+            out.squash = 1.0f - 0.07f * std::sin(t * 2.0f * kPi);
+            break;
+        }
+        case Reaction::Peek: {
+            // E2 好奇仰望：lookY 往上看再回来（渲染层的视线向上抬）
+            out.lookY = -0.7f * std::sin(kPi * t);
+            out.jumpOffset = 4.0f * std::sin(kPi * t);
+            break;
+        }
+        case Reaction::Hop: {
+            // E2 小碎跳：原地轻轻跳两下
+            out.jumpOffset = 16.0f * std::abs(std::sin(t * 2.0f * kPi));
+            out.squash = 1.0f + 0.08f * std::sin(t * 4.0f * kPi);
+            break;
+        }
     }
 }
 
@@ -287,14 +413,32 @@ void DesktopPet::computeFrame() {
     target.breath = (state_ == PetState::Dragging) ? breath * 0.25f : breath;
     target.blink = (state_ == PetState::Dragging) ? 0.0f : blink;
 
+    // B2 作息：犯困时眼皮耷拉（blink 基线抬高）、呼吸变浅、待机摆动放慢
+    if (state_ != PetState::Dragging && state_ != PetState::Exiting) {
+        target.blink = std::max(target.blink, 0.52f * sleepiness_);
+        target.breath *= 1.0f - 0.35f * sleepiness_;
+        // 深夜安静待机时头顶冒 Zzz（循环进度交给渲染层画）
+        if (sleepiness_ > 0.55f && state_ == PetState::Idle) {
+            target.zzz = static_cast<float>(elapsedMs_ % 3400u) / 3400.0f;
+        }
+    }
+
     if (state_ == PetState::Dragging) {
         target.tiltDeg = dragTilt_;
     } else if (state_ == PetState::Idle) {
-        // 待机时缓慢的左右轻摆，比完全静止自然得多
-        target.tiltDeg = 0.9f * std::sin(static_cast<float>(elapsedMs_) * 0.0016f);
+        // 待机时缓慢的左右轻摆，比完全静止自然得多（犯困时幅度减半）
+        target.tiltDeg = 0.9f * std::sin(static_cast<float>(elapsedMs_) * 0.0016f) *
+                         (1.0f - 0.5f * sleepiness_);
         // 约 6.2 秒一轮的星光闪烁（进度交给渲染层算透明度）
         target.sparkle =
             static_cast<float>(elapsedMs_ % 6200u) / 6200.0f;
+    }
+
+    // A2 摸头 / 打盹：闭眼（渲染层据此画眯眼与蹭蹭偏头）
+    if (state_ == PetState::Feedback &&
+        (reaction_ == Reaction::Purr || reaction_ == Reaction::Doze)) {
+        target.blink = 1.0f;
+        target.petting = reaction_ == Reaction::Purr ? 1.0f : 0.0f;
     }
 
     // Live2D 风格的视线/朝向：拎起或退出时不跟随鼠标
@@ -360,6 +504,10 @@ void DesktopPet::computeFrame() {
     frame_.bubbleText = target.bubbleText;
     frame_.bubbleAlpha = target.bubbleAlpha;
     frame_.bubbleScale = target.bubbleScale;
+    frame_.petting = target.petting;
+    frame_.zzz = target.zzz;
+    frame_.outfit = outfit_;   // 装扮/表情由窗口层按日期与情绪设置
+    frame_.mood = mood_;
 
     // 外部脉冲叠加：squash 先压一下再回弹（半正弦），打字/走路时产生节奏感
     if (pulseMs_ > 0 && state_ != PetState::Exiting) {

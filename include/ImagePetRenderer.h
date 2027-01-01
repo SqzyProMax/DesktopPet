@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <gdiplus.h>
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -56,9 +57,15 @@ private:
                                Gdiplus::Matrix& out);
     static void drawFallback(Gdiplus::Graphics& g, const PetFrame& frame);
 
+    // D3 表情帧：assets/faces/{sleepy,happy,angry,eat,shy}.png 存在时整张替换立绘
+    // （用户给同一角色画不同表情的立绘包），惰性加载并缓存；没有对应图返回 nullptr
+    const Frame* moodFrame(int mood) const;
+
     std::wstring assetDir_;
     std::vector<std::wstring> paths_;
     mutable std::vector<Frame> frames_;
+    mutable std::map<int, Frame> moodFrames_;
+    mutable bool moodTried_[6] = {};
     mutable PetFrame lastFrame_{};
     mutable bool triedLoad_ = false;
 };

@@ -1,6 +1,7 @@
 #include "VectorPetRenderer.h"
 
 #include "DesktopPet.h"
+#include "FileUtil.h"
 #include "PetEffects.h"
 
 #include <algorithm>
@@ -27,10 +28,47 @@ void shrinkTriangle(const Gdiplus::PointF in[3], float ratio, Gdiplus::PointF ou
     }
 }
 
+// 圆角矩形填充（渲染器本地小工具，装扮图层用）
+void fillRoundRect(Gdiplus::Graphics& g, Gdiplus::Brush& brush, float x, float y,
+                   float w, float h, float r) {
+    r = std::min(r, std::min(w, h) * 0.5f);
+    const float d = r * 2.0f;
+    Gdiplus::GraphicsPath p;
+    p.AddArc(x, y, d, d, 180.0f, 90.0f);
+    p.AddArc(x + w - d, y, d, d, 270.0f, 90.0f);
+    p.AddArc(x + w - d, y + h - d, d, d, 0.0f, 90.0f);
+    p.AddArc(x, y + h - d, d, d, 90.0f, 90.0f);
+    p.CloseFigure();
+    g.FillPath(&brush, &p);
+}
+
 }  // namespace
 
 std::unique_ptr<IPetRenderer> makeVectorPetRenderer() {
     return std::make_unique<VectorPetRenderer>();
+}
+
+// ---------------------------------------------------------------------------
+// D3 表情包：assets/faces/{sleepy,happy,angry,eat,shy}.png 惰性加载缓存。
+// 用户把任意 PNG 放进 faces 目录即可换表情；没有对应图就回退内置矢量脸。
+// ---------------------------------------------------------------------------
+Gdiplus::Bitmap* VectorPetRenderer::moodBitmap(int mood) const {
+    if (mood <= 0 || mood >= 6) return nullptr;
+    if (!moodTried_[mood]) {
+        moodTried_[mood] = true;
+        static const wchar_t* const kNames[6] = {L"", L"sleepy", L"happy",
+                                                 L"angry", L"eat", L"shy"};
+        const std::wstring path =
+            exeDir() + L"assets\\faces\\" + kNames[mood] + L".png";
+        if (fileExists(path)) {
+            std::unique_ptr<Gdiplus::Bitmap> bmp(Gdiplus::Bitmap::FromFile(path.c_str()));
+            if (bmp && bmp->GetLastStatus() == Gdiplus::Ok) {
+                moodCache_[mood] = std::move(bmp);
+            }
+        }
+    }
+    const auto it = moodCache_.find(mood);
+    return it == moodCache_.end() ? nullptr : it->second.get();
 }
 
 void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) const {
@@ -123,41 +161,162 @@ void VectorPetRenderer::drawFrame(Gdiplus::Graphics& g, const PetFrame& frame) c
     Gdiplus::SolidBrush eyeBrush(Gdiplus::Color(255, 66, 52, 46));
     Gdiplus::SolidBrush highlightBrush(Gdiplus::Color(255, 255, 255, 255));
     Gdiplus::Pen closedEyePen(Gdiplus::Color(255, 66, 52, 46), 2.0f);
+    Gdiplus::Pen facePen(Gdiplus::Color(255, 66, 52, 46), 2.0f);
+    facePen.SetStartCap(Gdiplus::LineCapRound);
+    facePen.SetEndCap(Gdiplus::LineCapRound);
 
     const float eyeX[2] = {bodyCx - 17.0f + frame.lookX * 2.2f,
                            bodyCx + 17.0f + frame.lookX * 2.2f};
-    for (int i = 0; i < 2; ++i) {
-        if (eyeOpen > 0.15f) {
-            const float h = 11.0f * eyeOpen;
-            g.FillEllipse(&eyeBrush, eyeX[i] - 4.0f, eyeY - h * 0.5f, 8.0f, h);
-            if (eyeOpen > 0.55f) {
-                g.FillEllipse(&highlightBrush, eyeX[i] - 2.2f, eyeY - h * 0.5f + 1.5f,
-                              2.6f, 2.6f);
+    const bool shy = frame.petting > 0.5f || frame.mood == 5;
+
+    // D3 表情包优先：faces 目录里有对应图就整张贴上去（圆形裁剪贴住脸）
+    Gdiplus::Bitmap* faceImg = moodBitmap(frame.mood);
+    if (faceImg != nullptr) {
+        Gdiplus::GraphicsPath clip;
+        clip.AddEllipse(bodyCx - 33.0f, top + 4.0f, 66.0f, 56.0f);
+        const Gdiplus::GraphicsState st = g.Save();
+        g.SetClip(&clip);
+        g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        g.DrawImage(faceImg, bodyCx - 31.0f, top + 6.0f, 62.0f, 52.0f);
+        g.Restore(st);
+    } else {
+        for (int i = 0; i < 2; ++i) {
+            if (eyeOpen > 0.15f) {
+                if (frame.mood == 2 && eyeOpen > 0.8f) {
+                    // 开心笑眼：向上弯的弧线
+                    g.DrawArc(&facePen, eyeX[i] - 6.0f, eyeY - 4.5f, 12.0f, 9.0f,
+                              200.0f, 140.0f);
+                } else {
+                    const float h = 11.0f * eyeOpen;
+                    g.FillEllipse(&eyeBrush, eyeX[i] - 4.0f, eyeY - h * 0.5f, 8.0f, h);
+                    if (eyeOpen > 0.55f) {
+                        g.FillEllipse(&highlightBrush, eyeX[i] - 2.2f,
+                                      eyeY - h * 0.5f + 1.5f, 2.6f, 2.6f);
+                    }
+                    if (frame.mood == 3) {
+                        // 生气：眉毛向内斜压
+                        const float innerSign = i == 0 ? 1.0f : -1.0f;
+                        g.DrawLine(&facePen, eyeX[i] - innerSign * 4.0f,
+                                   eyeY - 10.0f, eyeX[i] + innerSign * 5.0f,
+                                   eyeY - 6.5f);
+                    }
+                }
+            } else {
+                g.DrawArc(&closedEyePen, eyeX[i] - 5.0f, eyeY - 1.0f, 10.0f, 6.0f,
+                          15.0f, 150.0f);
             }
-        } else {
-            g.DrawArc(&closedEyePen, eyeX[i] - 5.0f, eyeY - 1.0f, 10.0f, 6.0f,
-                      15.0f, 150.0f);
+        }
+
+        // 腮红（摸头/害羞时更红更明显）
+        const BYTE blushA = shy ? 205 : 140;
+        Gdiplus::SolidBrush blushBrush(Gdiplus::Color(blushA, 255, 130, 148));
+        g.FillEllipse(&blushBrush, bodyCx - 31.0f, eyeY + 11.0f, 13.0f, 7.0f);
+        g.FillEllipse(&blushBrush, bodyCx + 18.0f, eyeY + 11.0f, 13.0f, 7.0f);
+
+        // 嘴：普通 w 嘴；按情绪换形状
+        Gdiplus::Pen mouthPen(Gdiplus::Color(255, 128, 88, 76), 1.8f);
+        mouthPen.SetStartCap(Gdiplus::LineCapRound);
+        mouthPen.SetEndCap(Gdiplus::LineCapRound);
+        switch (shy ? 5 : frame.mood) {
+            case 1:  // 犯困：打哈欠小张嘴
+                g.DrawArc(&mouthPen, bodyCx - 4.5f, eyeY + 11.0f, 9.0f, 8.0f,
+                          0.0f, 180.0f);
+                break;
+            case 3:  // 生气：向下撇的嘴
+                g.DrawArc(&mouthPen, bodyCx - 5.5f, eyeY + 17.0f, 11.0f, 7.0f,
+                          200.0f, 140.0f);
+                break;
+            case 4:  // 吃东西：O 形嘴
+            {
+                Gdiplus::SolidBrush mouthFill(Gdiplus::Color(220, 128, 88, 76));
+                g.FillEllipse(&mouthFill, bodyCx - 4.0f, eyeY + 12.0f, 8.0f, 8.0f);
+                break;
+            }
+            case 5:  // 害羞/摸头：波浪小嘴
+                g.DrawArc(&mouthPen, bodyCx - 6.5f, eyeY + 11.0f, 6.5f, 5.5f,
+                          10.0f, 160.0f);
+                g.DrawArc(&mouthPen, bodyCx, eyeY + 11.0f, 6.5f, 5.5f, 10.0f,
+                          160.0f);
+                break;
+            default:  // 普通 w 嘴
+                g.DrawArc(&mouthPen, bodyCx - 7.0f, eyeY + 11.0f, 7.0f, 6.0f,
+                          10.0f, 160.0f);
+                g.DrawArc(&mouthPen, bodyCx, eyeY + 11.0f, 7.0f, 6.0f, 10.0f,
+                          160.0f);
+                break;
         }
     }
 
-    // 腮红
-    Gdiplus::SolidBrush blushBrush(Gdiplus::Color(140, 255, 145, 155));
-    g.FillEllipse(&blushBrush, bodyCx - 31.0f, eyeY + 11.0f, 13.0f, 7.0f);
-    g.FillEllipse(&blushBrush, bodyCx + 18.0f, eyeY + 11.0f, 13.0f, 7.0f);
-
-    // 小 "w" 嘴
-    Gdiplus::Pen mouthPen(Gdiplus::Color(255, 128, 88, 76), 1.8f);
-    g.DrawArc(&mouthPen, bodyCx - 7.0f, eyeY + 11.0f, 7.0f, 6.0f, 10.0f, 160.0f);
-    g.DrawArc(&mouthPen, bodyCx, eyeY + 11.0f, 7.0f, 6.0f, 10.0f, 160.0f);
+    // D1 节日装扮：帽子/围巾叠加图层（画在五官之后，帽子自然盖住耳朵一部分）
+    {
+        const Gdiplus::SmoothingMode oldMode = g.GetSmoothingMode();
+        const float hatBaseY = top + 6.0f;  // 头顶基线（含呼吸起伏）
+        switch (frame.outfit) {
+            case 1: {  // 圣诞帽：红锥 + 白边 + 绒球，微微歪着戴
+                Gdiplus::SolidBrush red(Gdiplus::Color(255, 235, 84, 90));
+                Gdiplus::SolidBrush white(Gdiplus::Color(255, 255, 252, 246));
+                Gdiplus::PointF tri[3] = {
+                    {bodyCx + 24.0f, hatBaseY + 2.0f},
+                    {bodyCx - 30.0f, hatBaseY - 2.0f},
+                    {bodyCx - 12.0f, hatBaseY - 34.0f}
+                };
+                g.FillPolygon(&red, tri, 3);
+                g.FillEllipse(&white, bodyCx - 22.0f, hatBaseY - 40.0f, 12.0f, 12.0f);
+                fillRoundRect(g, white, bodyCx - 34.0f, hatBaseY - 6.0f, 62.0f, 10.0f,
+                              5.0f);
+                break;
+            }
+            case 2: {  // 冬日围巾：厚厚一圈 + 垂下的一角（盖住项圈）
+                Gdiplus::SolidBrush red(Gdiplus::Color(255, 235, 84, 90));
+                const float scarfY = top + bodyH * 0.76f;
+                fillRoundRect(g, red, bodyCx - 32.0f, scarfY - 8.0f, 64.0f, 13.0f,
+                              6.5f);
+                fillRoundRect(g, red, bodyCx + 12.0f, scarfY + 2.0f, 15.0f, 24.0f,
+                              5.0f);
+                Gdiplus::Pen tassel(Gdiplus::Color(255, 255, 220, 214), 1.6f);
+                for (int i = 0; i < 3; ++i) {
+                    const float tx = bodyCx + 14.0f + static_cast<float>(i) * 5.0f;
+                    g.DrawLine(&tassel, tx, scarfY + 26.0f, tx, scarfY + 31.0f);
+                }
+                break;
+            }
+            case 3: {  // 兔耳：两只白色长耳从头顶立起来
+                Gdiplus::SolidBrush white(Gdiplus::Color(255, 255, 252, 248));
+                Gdiplus::SolidBrush pink(Gdiplus::Color(230, 255, 190, 205));
+                g.FillEllipse(&white, bodyCx - 26.0f, hatBaseY - 52.0f, 14.0f, 48.0f);
+                g.FillEllipse(&white, bodyCx + 12.0f, hatBaseY - 52.0f, 14.0f, 48.0f);
+                g.FillEllipse(&pink, bodyCx - 22.0f, hatBaseY - 44.0f, 6.0f, 34.0f);
+                g.FillEllipse(&pink, bodyCx + 16.0f, hatBaseY - 44.0f, 6.0f, 34.0f);
+                break;
+            }
+            case 4: {  // 生日帽：粉紫圆锥 + 金色绒球
+                Gdiplus::SolidBrush pink(Gdiplus::Color(255, 240, 150, 205));
+                Gdiplus::SolidBrush gold(Gdiplus::Color(255, 255, 208, 84));
+                Gdiplus::PointF tri[3] = {
+                    {bodyCx - 24.0f, hatBaseY - 2.0f},
+                    {bodyCx + 24.0f, hatBaseY - 2.0f},
+                    {bodyCx, hatBaseY - 40.0f}
+                };
+                g.FillPolygon(&pink, tri, 3);
+                g.FillEllipse(&gold, bodyCx - 6.0f, hatBaseY - 47.0f, 12.0f, 12.0f);
+                break;
+            }
+            default:
+                break;
+        }
+        if (frame.outfit != 0) g.SetSmoothingMode(oldMode);
+    }
 
     g.Restore(saved);
     g.Restore(canvasSaved);
 
-    // 星光、小爱心与气泡台词画在画布坐标系，不随宠物旋转/缩放
+    // 星光、小爱心、Zzz 与气泡台词画在画布坐标系，不随宠物旋转/缩放
     drawIdleSparkles(g, frame, static_cast<float>(DesktopPet::kWidth),
                      static_cast<float>(DesktopPet::kHeight));
     drawHeartsOverlay(g, frame, static_cast<float>(DesktopPet::kWidth),
                       static_cast<float>(DesktopPet::kHeight));
+    drawZzzOverlay(g, frame, static_cast<float>(DesktopPet::kWidth),
+                   static_cast<float>(DesktopPet::kHeight));
     drawSpeechBubble(g, frame, static_cast<float>(DesktopPet::kWidth),
                      static_cast<float>(DesktopPet::kHeight));
 }

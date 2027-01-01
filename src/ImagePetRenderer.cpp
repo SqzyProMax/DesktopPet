@@ -366,7 +366,9 @@ void ImagePetRenderer::drawFrame(Gdiplus::Graphics& g,
                            ? 0
                            : static_cast<size_t>(frame.idleFrame) *
                                  frames_.size() / 24u;
-    const Frame& f = frames_[std::min(idx, frames_.size() - 1)];
+    // D3 表情帧：情绪有对应立绘（faces/sleepy.png 等）就整张替换
+    const Frame* mood = moodFrame(frame.mood);
+    const Frame& f = mood != nullptr ? *mood : frames_[std::min(idx, frames_.size() - 1)];
     if (!f.bitmap) return;
 
     int w = 0, h = 0;
@@ -401,13 +403,47 @@ void ImagePetRenderer::drawFrame(Gdiplus::Graphics& g,
     g.DrawImage(f.bitmap.get(), 0, 0, w, h);
     g.Restore(saved);
 
-    // 星光、小爱心与气泡台词画在画布坐标系，不随宠物旋转/缩放
+    // 星光、小爱心、Zzz 与气泡台词画在画布坐标系，不随宠物旋转/缩放
     drawIdleSparkles(g, frame, static_cast<float>(DesktopPet::kWidth),
                      static_cast<float>(DesktopPet::kHeight));
     drawHeartsOverlay(g, frame, static_cast<float>(DesktopPet::kWidth),
                       static_cast<float>(DesktopPet::kHeight));
+    drawZzzOverlay(g, frame, static_cast<float>(DesktopPet::kWidth),
+                   static_cast<float>(DesktopPet::kHeight));
     drawSpeechBubble(g, frame, static_cast<float>(DesktopPet::kWidth),
                      static_cast<float>(DesktopPet::kHeight));
+}
+
+const ImagePetRenderer::Frame* ImagePetRenderer::moodFrame(int mood) const {
+    if (mood <= 0 || mood >= 6) return nullptr;
+    if (!moodTried_[mood]) {
+        moodTried_[mood] = true;
+        static const wchar_t* const kNames[6] = {L"", L"sleepy", L"happy",
+                                                 L"angry", L"eat", L"shy"};
+        // 与 discoverFiles 相同：相对路径以 exe 目录为基准
+        std::wstring dir = assetDir_;
+        const bool isAbsolute =
+            (dir.size() >= 2 && dir[1] == L':') ||
+            (dir.size() >= 2 && dir[0] == L'\\' && dir[1] == L'\\');
+        if (!isAbsolute) {
+            wchar_t modulePath[MAX_PATH]{};
+            const DWORD n = GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
+            if (n > 0 && n < MAX_PATH) {
+                wchar_t* slash = std::wcsrchr(modulePath, L'\\');
+                if (slash) {
+                    *slash = L'\0';
+                    dir = std::wstring(modulePath) + L"\\" + assetDir_;
+                }
+            }
+        }
+        const std::wstring path = dir + L"\\faces\\" + kNames[mood] + L".png";
+        Frame fr;
+        if (loadOne(path, fr)) {
+            moodFrames_[mood] = std::move(fr);
+        }
+    }
+    const auto it = moodFrames_.find(mood);
+    return it == moodFrames_.end() ? nullptr : &it->second;
 }
 
 bool ImagePetRenderer::hitTest(float localX, float localY) const {
@@ -418,7 +454,10 @@ bool ImagePetRenderer::hitTest(float localX, float localY) const {
                            ? 0
                            : static_cast<size_t>(lastFrame_.idleFrame) *
                                  frames_.size() / 24u;
-    const Frame& f = frames_[std::min(idx, frames_.size() - 1)];
+    const Frame* mood = moodFrame(lastFrame_.mood);
+    const Frame& f = mood != nullptr
+                         ? *mood
+                         : frames_[std::min(idx, frames_.size() - 1)];
     if (!f.bitmap) return false;
 
     int w = 0, h = 0;

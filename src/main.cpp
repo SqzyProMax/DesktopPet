@@ -12,6 +12,7 @@
 #include "DesktopPet.h"
 #include "ImagePetRenderer.h"
 #include "PetPhrases.h"
+#include "PetProfile.h"
 #include "UiScale.h"
 #include "VectorPetRenderer.h"
 #include "Win32LayeredWindow.h"
@@ -20,6 +21,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     // 第一行：开启高 DPI 感知，之后所有渲染都按物理像素在本地绘制（文字不再被系统拉伸发糊）
     pet::enableDpiAwareness();
     pet::detectUiScale();
+
+    // v3.5 情感版：加载她的「记忆」——相遇日期、你的称呼/生日、好感度
+    pet::PetProfile::instance().load();
 
     // 必须先启动 GDI+，再构造任何图片/绘制对象；最后析构，避免关闭时访问已释放的 GDI+
     pet::GdiplusLifetime gdiplus;
@@ -41,22 +45,26 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     // 气泡台词与鼠标互动都接在事件回调里；台词表在 include/PetPhrases.h
     uint32_t phraseSeed = 0;
     desktopPet.setEventCallback([&desktopPet, &phraseSeed](const pet::PetEvent& ev) {
+        // 台词里的「主人」自动替换成用户设置的称呼（v3.5 记得你）
+        auto say = [&desktopPet](const wchar_t* line, uint32_t ms) {
+            desktopPet.say(pet::PetProfile::instance().applyAddress(line), ms);
+        };
         switch (ev.type) {
             case pet::EventType::Tap:
                 OutputDebugStringW(L"[DesktopPet] Tap: reaction!\n");
-                desktopPet.say(pet::pickPetPhrase(phraseSeed++), 2000);
+                say(pet::pickPetPhrase(phraseSeed++), 2000);
                 break;
             case pet::EventType::DoubleTap:
                 OutputDebugStringW(L"[DesktopPet] DoubleTap\n");
-                desktopPet.say(pet::pickPetPhrase(phraseSeed++), 2200);
+                say(pet::pickPetPhrase(phraseSeed++), 2200);
                 break;
             case pet::EventType::DragStart:
                 OutputDebugStringW(L"[DesktopPet] DragStart\n");
-                desktopPet.say(pet::pickDragStartPhrase(phraseSeed++), 1400);
+                say(pet::pickDragStartPhrase(phraseSeed++), 1400);
                 break;
             case pet::EventType::DragEnd:
                 OutputDebugStringW(L"[DesktopPet] DragEnd\n");
-                desktopPet.say(pet::pickDragEndPhrase(phraseSeed++), 1800);
+                say(pet::pickDragEndPhrase(phraseSeed++), 1800);
                 break;
             case pet::EventType::RightTap:
                 // 右键：不弹窗，说句拜拜后播放挥手告别 + 缩小消失的退出动画

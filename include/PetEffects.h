@@ -128,6 +128,45 @@ inline const wchar_t* pickCjkFontFamily() {
     return L"Microsoft YaHei UI";
 }
 
+// 犯困冒 Zzz：头顶右上方几个「Z」错落上浮淡出（B2 深夜作息）
+inline void drawZzzOverlay(Gdiplus::Graphics& g, const PetFrame& frame,
+                           float canvasW, float canvasH) {
+    if (frame.zzz <= 0.0f || frame.zzz >= 1.0f) return;
+
+    constexpr float kPi = 3.14159265358979323846f;
+    const Gdiplus::SmoothingMode oldMode = g.GetSmoothingMode();
+    const Gdiplus::TextRenderingHint oldHint = g.GetTextRenderingHint();
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+
+    const float baseX = canvasW * 0.5f + 40.0f;
+    const float baseY = canvasH - 150.0f;
+
+    // 三个 Z 依次错开出发，大小递增，边飘边淡出
+    for (int i = 0; i < 3; ++i) {
+        const float local = std::clamp(frame.zzz * 1.5f - i * 0.22f, 0.0f, 1.0f);
+        if (local <= 0.0f || local >= 1.0f) continue;
+
+        const float alpha = std::sin(kPi * local);
+        const float size = 10.0f + static_cast<float>(i) * 3.5f;
+        const float cx = baseX + static_cast<float>(i) * 11.0f + local * 9.0f;
+        const float cy = baseY - static_cast<float>(i) * 9.0f - local * 34.0f;
+
+        const BYTE a = static_cast<BYTE>(std::clamp(alpha * 200.0f, 0.0f, 255.0f));
+        Gdiplus::SolidBrush brush(Gdiplus::Color(a, 122, 138, 196));
+        Gdiplus::StringFormat fmt;
+        fmt.SetAlignment(Gdiplus::StringAlignmentCenter);
+        fmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+        Gdiplus::Font f(pickCjkFontFamily(), size, Gdiplus::FontStyleBold,
+                        Gdiplus::UnitPixel);
+        g.DrawString(L"Z", 1, &f, Gdiplus::RectF(cx - 12.0f, cy - 12.0f, 24.0f, 24.0f),
+                     &fmt, &brush);
+    }
+
+    g.SetTextRenderingHint(oldHint);
+    g.SetSmoothingMode(oldMode);
+}
+
 // 圆角矩形路径
 inline void buildRoundRectPath(Gdiplus::GraphicsPath& path, float left, float top,
                                float width, float height, float radius) {

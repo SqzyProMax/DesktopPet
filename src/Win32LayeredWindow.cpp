@@ -1,6 +1,10 @@
 #include "Win32LayeredWindow.h"
 
+#include "FileUtil.h"
+#include "HttpUtil.h"
+#include "InputBox.h"
 #include "PetPhrases.h"
+#include "PetProfile.h"
 #include "PluginHost.h"
 #include "UiScale.h"
 #include "QuickPanel.h"
@@ -11,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 
 namespace pet {
 namespace {
@@ -70,6 +75,28 @@ inline int yOf(LPARAM lp) { return static_cast<short>(HIWORD(lp)); }
 
 int clampInt(int v, int lo, int hi) {
     return v < lo ? lo : (v > hi ? hi : v);
+}
+
+int todayYmd() {
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    return st.wYear * 10000 + st.wMonth * 100 + st.wDay;
+}
+
+std::wstring toLower(std::wstring s) {
+    for (wchar_t& c : s) {
+        if (c >= L'A' && c <= L'Z') c += L'a' - L'A';
+    }
+    return s;
+}
+
+// 节日/季节装扮判定（D1）：0 无 / 1 圣诞帽 / 2 冬日围巾 / 3 兔耳 / 4 生日帽
+int outfitForDate(int month, int day, bool birthday) {
+    if (birthday) return 4;                       // 生日帽优先
+    if (month == 12 && day >= 22 && day <= 26) return 1;  // 圣诞节前后戴圣诞帽
+    if (month == 4 && day == 1) return 3;         // 愚人节兔耳彩蛋
+    if (month == 12 || month == 1 || month == 2) return 2;  // 冬天戴围巾
+    return 0;
 }
 
 }  // namespace
@@ -291,10 +318,243 @@ void Win32LayeredWindow::updateLookAtCursor() {
                   clampf((static_cast<float>(cur.y) - cy) / kRange, -1.0f, 1.0f)});
 }
 
+void Win32LayeredWindow::sayLine(const std::wstring& text, uint32_t durationMs) {
+    if (pet_.state() == PetState::Exiting) return;
+    // C4 记得你：台词里的「主人」自动替换成用户设置的称呼
+    pet_.say(PetProfile::instance().applyAddress(text), durationMs);
+}
+
 void Win32LayeredWindow::greetOnStart() {
     SYSTEMTIME st{};
     GetLocalTime(&st);
-    pet_.say(greetingForHour(static_cast<int>(st.wHour)), 4200);
+    const int hour = static_cast<int>(st.wHour);
+    PetProfile& profile = PetProfile::instance();
+
+    // 生日彩蛋（C4）：生日帽已由装扮系统戴好，这里负责台词和小庆祝
+    if (profile.isBirthdayToday()) {
+        pet_.playCheer();
+        sayLine(L"今天是你的生日！我偷偷准备了一个小蛋糕，一起庆祝吧！", 4600);
+        return;
+    }
+
+    // 时段问候（B2 作息）：清晨伸个懒腰问早，深夜犯困劝睡
+    const PetProfile::DayPeriod period = PetProfile::currentPeriod(hour);
+    if (period == PetProfile::DayPeriod::EarlyMorning) {
+        pet_.playCheer();
+        sayLine(L"早安～新的一天也一起加油哦！", 3600);
+    } else if (period == PetProfile::DayPeriod::LateNight) {
+        sayLine(L"夜深了，别熬太久啦…我先打个盹，呼……", 3800);
+    } else {
+        sayLine(greetingForHour(hour), 3200);
+    }
+
+    // C1 相伴天数：整日子（7/30/100/365/365 的倍数）小小庆祝一下
+    const int days = profile.daysTogether();
+    if (days == 1) {
+        sayLine(L"初次见面！从今天起我就住在这里啦，多多关照哦～", 4200);
+    } else if (days == 7 || days == 30 || days == 100 || days % 365 == 0) {
+        pet_.playCheer();
+        sayLine(L"今天是我们相遇第 " + std::to_wstring(days) + L" 天！一直都好开心哦～", 4200);
+    }
+}
+
+void Win32LayeredWindow::updateEmotion() {
+    if (!hwnd_ || pet_.state() == PetState::Exiting) return;
+    PetProfile& profile = PetProfile::instance();
+
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    const int hour = static_cast<int>(st.wHour);
+
+    // ---- B2 作息：深夜犯困（眼皮耷拉 + 冒 Zzz + 动作放缓） ----
+    const PetProfile::DayPeriod period = PetProfile::currentPeriod(hour);
+    float sleepy = 0.0f;
+    if (period == PetProfile::DayPeriod::LateNight) {
+        // 23 点刚过慢慢困起来，凌晨 2 点后彻底睡着
+        sleepy = hour >= 2 ? 1.0f : 0.75f;
+    } else if (period == PetProfile::DayPeriod::Evening) {
+        sleepy = 0.2f;  // 晚上有点微困
+    }
+    pet_.setSleepiness(sleepy);
+
+    // ---- D1 节日装扮 ----
+    const int outfit =
+        outfitForDate(st.wMonth, st.wDay, profile.isBirthdayToday());
+    if (outfit != currentOutfit_) {
+        currentOutfit_ = outfit;
+        pet_.setOutfit(outfit);
+        render();
+    }
+    pet_.setMood(sleepy > 0.55f ? 1 : 0);  // 犯困表情（有表情包时切换 sleepy.png）
+
+    // ---- 当日首次问候（跨天挂着时也会触发） ----
+    const int ymd = todayYmd();
+    if (ymd != lastGreetYmd_) {
+        lastGreetYmd_ = ymd;
+        applyDailyGreeting(ymd);
+    }
+
+    // ---- B5 天气：启动 20 秒后首查，之后每 2 小时刷新 ----
+    const uint64_t nowMs = GetTickCount64();
+    if (nextWeatherCheckMs_ == 0) nextWeatherCheckMs_ = nowMs + 20000ull;
+    if (nowMs >= nextWeatherCheckMs_) {
+        nextWeatherCheckMs_ = nowMs + 2ull * 60ull * 60ull * 1000ull;
+        startWeatherCheck();
+    }
+}
+
+void Win32LayeredWindow::applyDailyGreeting(int ymd) {
+    PetProfile& profile = PetProfile::instance();
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    const PetProfile::DayPeriod period = PetProfile::currentPeriod(st.wHour);
+
+    // 生日当天（跨天挂着时准点送出祝福）
+    if (profile.isBirthdayToday()) {
+        pet_.playCheer();
+        sayLine(L"生日快乐！小蛋糕已经在桌上啦，吹蜡烛许个愿吧！", 4600);
+        return;
+    }
+
+    if (period == PetProfile::DayPeriod::EarlyMorning) {
+        pet_.playCheer();
+        sayLine(L"早安！今天也元气满满地开始吧～", 3400);
+    } else if (period == PetProfile::DayPeriod::LateNight) {
+        sayLine(L"都这么晚了呀…早点休息，我会在这里等你的。", 3600);
+    }
+
+    // C4 记得你：偶尔提起你最常做的事（清单里出现最多的那条任务）
+    const std::wstring fav = profile.favoriteTaskText();
+    if (!fav.empty() && (ymd % 3) == 0 && st.wHour >= 10 && st.wHour < 22) {
+        sayLine(L"最近总看到你安排「" + fav + L"」，辛苦啦，我会帮你看着的～", 4000);
+    }
+}
+
+void Win32LayeredWindow::startWeatherCheck() {
+    HWND h = hwnd_;
+    // 后台线程拉免费天气（wttr.in，免 Key、IP 自动定位），结果 PostMessage 回主线程
+    std::thread([h]() {
+        bool ok = false;
+        const std::string body = httpGetSync(L"https://wttr.in/?format=%C|%t", ok);
+        std::wstring line;
+        if (ok) {
+            line = fromUtf8(body);
+            line = trim(line);
+        }
+        PostMessageW(h, kAppMsgWeatherDone, ok ? 1 : 0,
+                     reinterpret_cast<LPARAM>(new std::wstring(line)));
+    }).detach();
+}
+
+void Win32LayeredWindow::handleWeatherResult(const std::wstring& line) {
+    if (line.empty()) return;
+    weatherLine_ = line;
+
+    // "Rain Showers|+12°C" -> 条件 / 温度两段
+    const size_t bar = line.find(L'|');
+    std::wstring cond = bar == std::wstring::npos ? line : line.substr(0, bar);
+    std::wstring temp = bar == std::wstring::npos ? L"" : line.substr(bar + 1);
+    cond = trim(cond);
+    temp = trim(temp);
+
+    // 解析温度数字（可带负号）
+    int tempC = 0;
+    if (!temp.empty()) {
+        try {
+            tempC = std::stoi(temp);
+        } catch (...) {
+            tempC = 0;
+        }
+    }
+
+    // 状态分类：雨/雪/晴/其他，同一状态只提醒一次（免得反复打扰）。
+    // wttr.in 的条件词大小写不定（"Patchy rain nearby"），统一转小写再匹配
+    const std::wstring condL = toLower(cond);
+    std::wstring key;
+    const wchar_t* msg = nullptr;
+    if (condL.find(L"rain") != std::wstring::npos ||
+        condL.find(L"drizzle") != std::wstring::npos ||
+        condL.find(L"thunder") != std::wstring::npos ||
+        condL.find(L"storm") != std::wstring::npos ||
+        condL.find(L"shower") != std::wstring::npos) {
+        key = L"rain";
+        msg = L"今天外面在下雨，出门记得带伞哦～";
+    } else if (condL.find(L"snow") != std::wstring::npos) {
+        key = L"snow";
+        msg = L"下雪啦！！好开心，我们一起出去堆雪人吧～";
+    } else if (tempC >= 33) {
+        key = L"hot";
+        msg = L"今天好热呀，记得多喝水，别中暑了哦！";
+    } else if (tempC <= 0) {
+        key = L"cold";
+        msg = L"外面很冷呢，出门多穿一件，别冻着啦～";
+    } else if (condL.find(L"sunny") != std::wstring::npos ||
+               condL.find(L"clear") != std::wstring::npos) {
+        key = L"sunny";
+        msg = L"今天天气真好，心情也跟着亮堂起来啦～";
+    }
+
+    if (msg != nullptr && key != weatherSaidKey_) {
+        weatherSaidKey_ = key;
+        if (key == L"snow") pet_.playCheer();  // 下雪：开心转圈庆祝
+        sayLine(msg, 4200);
+        render();
+    }
+}
+
+void Win32LayeredWindow::promptUserName() {
+    PetProfile& profile = PetProfile::instance();
+    const std::wstring name =
+        showInputBox(hwnd_, L"告诉我怎么称呼你", L"我该怎么称呼你呢？（最长 12 个字）",
+                     profile.userName());
+    if (name.empty()) {
+        sayLine(L"没关系，想好了随时告诉我～", 2400);
+        return;
+    }
+    profile.setUserName(name);
+    pet_.playCheer();
+    sayLine(L"好嘞！以后就叫你「" + name + L"」啦，请多指教～", 3600);
+}
+
+void Win32LayeredWindow::promptBirthday() {
+    PetProfile& profile = PetProfile::instance();
+    wchar_t init[8]{};
+    if (profile.birthdayMonth() > 0) {
+        std::swprintf(init, 8, L"%02d%02d", profile.birthdayMonth(),
+                      profile.birthdayDay());
+    }
+    const std::wstring input =
+        showInputBox(hwnd_, L"我的生日", L"你的生日是？格式如 0214（月月日日）", init);
+    if (input.size() != 4) {
+        sayLine(L"格式好像不太对呢，像 0214 这样就好～", 2800);
+        return;
+    }
+    const int m = std::wcstol(input.substr(0, 2).c_str(), nullptr, 10);
+    const int d = std::wcstol(input.substr(2, 2).c_str(), nullptr, 10);
+    if (m < 1 || m > 12 || d < 1 || d > 31) {
+        sayLine(L"这个日期我记不下来呢，再检查一下？", 2800);
+        return;
+    }
+    profile.setBirthday(m, d);
+    pet_.playCheer();
+    sayLine(L"记下啦！" + std::to_wstring(m) + L" 月 " + std::to_wstring(d) +
+                L" 日，我会偷偷准备小蛋糕的～",
+            4000);
+}
+
+void Win32LayeredWindow::forgetMe() {
+    PetProfile& profile = PetProfile::instance();
+    const std::wstring name =
+        showInputBox(hwnd_, L"忘记我", L"输入「确定」清除称呼/生日/好感（不可恢复）",
+                     L"");
+    if (name != L"确定") {
+        sayLine(L"呼——吓我一跳，就当你没说过～", 2600);
+        return;
+    }
+    profile.setUserName(L"");
+    profile.setBirthday(0, 0);
+    DeleteFileW((localDataDir() + L"\\profile.txt").c_str());
+    sayLine(L"都忘掉了…下次见面，请再自我介绍一次吧。", 3400);
 }
 
 void Win32LayeredWindow::pluginSay(const std::wstring& text, uint32_t durationMs) {
@@ -403,13 +663,13 @@ void Win32LayeredWindow::updateAssistant(uint64_t nowMs) {
     if (waterReminderOn_ && nextWaterMs_ != 0 && nowMs >= nextWaterMs_) {
         nextWaterMs_ = nowMs + kWaterIntervalMs;
         if (!paused_) pet_.playCheer();
-        pet_.say(pickWaterPhrase(assistantSeed_++), 3400);
+        sayLine(pickWaterPhrase(assistantSeed_++), 3400);
         render();
     }
     if (sitReminderOn_ && nextSitMs_ != 0 && nowMs >= nextSitMs_) {
         nextSitMs_ = nowMs + kSitIntervalMs;
         if (!paused_) pet_.playCheer();
-        pet_.say(pickSitPhrase(assistantSeed_++), 3600);
+        sayLine(pickSitPhrase(assistantSeed_++), 3600);
         render();
     }
     if (focusEndMs_ != 0 && nowMs >= focusEndMs_) {
@@ -460,6 +720,29 @@ void Win32LayeredWindow::showTrayMenu() {
                     L"生活小助手");
     }
 
+    // v3.5 情感版：「关于我」——记得你的称呼与生日
+    {
+        PetProfile& profile = PetProfile::instance();
+        std::wstring aboutTitle = L"关于我";
+        if (!profile.userName().empty()) {
+            aboutTitle += L"（" + profile.userName() + L" · 相伴 " +
+                          std::to_wstring(profile.daysTogether()) + L" 天 · 好感 " +
+                          std::to_wstring(profile.affection()) + L"）";
+        }
+        HMENU about = CreatePopupMenu();
+        if (about) {
+            AppendMenuW(about, MF_STRING, kMenuSetName,
+                        profile.userName().empty() ? L"告诉我怎么称呼你…"
+                                                   : L"改一下对我的称呼…");
+            AppendMenuW(about, MF_STRING, kMenuSetBirthday,
+                        profile.birthdayMonth() > 0 ? L"修改我的生日…"
+                                                    : L"告诉我你的生日…");
+            AppendMenuW(about, MF_STRING, kMenuForget, L"忘记我（清空档案）");
+            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(about),
+                        aboutTitle.c_str());
+        }
+    }
+
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuShot, L"快捷截图");
     AppendMenuW(menu, MF_STRING, kMenuSettings, L"插件开关");
@@ -490,7 +773,7 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
 
         case kMenuSay:
             if (pet_.state() != PetState::Exiting) {
-                pet_.say(pickPetPhrase(phraseSeed_++), 2800);
+                sayLine(pickPetPhrase(phraseSeed_++), 2800);
                 render();
             }
             break;
@@ -543,6 +826,18 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
 
         case kMenuSettings:
             if (panel_) panel_->showPluginDrawer();
+            break;
+
+        case kMenuSetName:
+            promptUserName();
+            break;
+
+        case kMenuSetBirthday:
+            promptBirthday();
+            break;
+
+        case kMenuForget:
+            forgetMe();
             break;
 
         case kMenuExit:
@@ -682,6 +977,7 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             if (wp == kTimerId) {
                 if (plugins_) plugins_->tick(DesktopPet::kTickMs);
                 updateAssistant(GetTickCount64());  // 生活小助手（暂停动画时也会提醒）
+                updateEmotion();  // v3.5：作息眼皮/节日装扮/当日问候/天气拉取
                 if (paused_) {
                     if (pet_.state() != PetState::Exiting) {
                         // 暂停时定格动作，但仍让气泡计时/淡出，不留下卡死的对话框
@@ -709,7 +1005,7 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             } else if (ev == WM_LBUTTONUP) {
                 // 左键点托盘图标：随机说句话
                 if (pet_.state() != PetState::Exiting) {
-                    pet_.say(pickPetPhrase(phraseSeed_++), 2800);
+                    sayLine(pickPetPhrase(phraseSeed_++), 2800);
                     render();
                 }
             }
@@ -726,6 +1022,15 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             if (plugins_) plugins_->routeMessage(hwnd, msg, wp, lp);
             return 0;
 
+        case kAppMsgWeatherDone: {
+            auto* line = reinterpret_cast<std::wstring*>(lp);
+            if (line != nullptr) {
+                if (wp == 1) handleWeatherResult(*line);
+                delete line;
+            }
+            return 0;
+        }
+
         case WM_LBUTTONDOWN: {
             if (pet_.state() == PetState::Exiting) return 0;
             if (paused_) paused_ = false;  // 暂停时戳一下宠物就醒来
@@ -734,11 +1039,23 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             const float ly = static_cast<float>(yOf(lp)) / sc;
             if (!pet_.hitTest(lx, ly)) return 0;
 
-            // 面板打开后常驻桌面，拖动 / 点击桌宠都不会影响它（两者互相独立）
-            dragging_ = true;
             downScreen_ = {xOf(lp) + pos_.x, yOf(lp) + pos_.y};
             downWindow_ = pos_;
             SetCapture(hwnd);
+
+            // v3.5 摸头杀：按在头顶先不定性——横向轻移=抚摸，纵向大位移=拎起，
+            // 没怎么动=单击（打开面板）。判定交给后续 WM_MOUSEMOVE / WM_LBUTTONUP。
+            // 头部区域取画布上部 66%（立绘本体在画布下半 150~312，其上半是脸/头；
+            // 矢量小猫的头也在这个范围里）
+            if (ly < DesktopPet::kHeight * 0.66f) {
+                pendingPetting_ = true;
+                pettingActive_ = false;
+                petLastScreenX_ = downScreen_.x;
+                return 0;
+            }
+
+            // 面板打开后常驻桌面，拖动 / 点击桌宠都不会影响它（两者互相独立）
+            dragging_ = true;
             pet_.beginDrag(
                 {lx, ly},
                 {static_cast<float>(downScreen_.x), static_cast<float>(downScreen_.y)});
@@ -747,6 +1064,35 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         }
 
         case WM_MOUSEMOVE: {
+            // 摸头判定中：横向轻移进入抚摸，纵向大位移转拎起
+            if (pendingPetting_) {
+                const int curX = xOf(lp) + pos_.x;
+                const int curY = yOf(lp) + pos_.y;
+                const int dx = curX - downScreen_.x;
+                const int dy = curY - downScreen_.y;
+                if (std::abs(dy) > 30 && std::abs(dy) > std::abs(dx)) {
+                    // 纵向拖出 30px 以上 = 想把宠物拎起来
+                    pendingPetting_ = false;
+                    dragging_ = true;
+                    const float sc = uiScale();
+                    pet_.beginDrag({static_cast<float>(xOf(lp)) / sc,
+                                    static_cast<float>(yOf(lp)) / sc},
+                                   {static_cast<float>(curX), static_cast<float>(curY)});
+                    render();
+                    return 0;
+                }
+                if (std::abs(dx) > 4) {
+                    if (!pettingActive_) {
+                        pettingActive_ = true;
+                        pet_.beginPetting();
+                    }
+                    const float step =
+                        static_cast<float>(curX - petLastScreenX_) / uiScale();
+                    petLastScreenX_ = curX;
+                    pet_.updatePetting(step);  // 蹭蹭摆动跟着手走
+                }
+                return 0;
+            }
             if (!dragging_) return 0;
             const int curX = xOf(lp) + pos_.x;
             const int curY = yOf(lp) + pos_.y;
@@ -763,6 +1109,36 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         }
 
         case WM_LBUTTONUP: {
+            // 摸头松手：呼噜收尾 + 好感微涨；没摸成 = 当单击（打开面板）
+            if (pendingPetting_) {
+                pendingPetting_ = false;
+                // 先把摸头收尾做完再 ReleaseCapture——主动释放捕获会同步触发
+                // WM_CAPTURECHANGED，若先释放，那个分支会抢先把 pettingActive_
+                // 清掉，导致呼噜收尾与好感统计整个被跳过
+                if (pettingActive_) {
+                    pettingActive_ = false;
+                    pet_.endPetting();
+                    PetProfile& profile = PetProfile::instance();
+                    profile.addAffection(1);
+                    // 摸头台词：好感的不同阶段换个说法（A2）
+                    static const wchar_t* const kPetLines[] = {
+                        L"呼噜呼噜…最喜欢你摸我的头啦～",
+                        L"呼噜呼噜……再摸一会儿嘛…",
+                        L"呜嘿嘿，好舒服呀～",
+                        L"毛毛都被你摸顺啦～",
+                    };
+                    const uint32_t idx = static_cast<uint32_t>(profile.affection()) % 4u;
+                    sayLine(kPetLines[idx], 2400);
+                    render();
+                }
+                ReleaseCapture();
+                // 没摸成 = 头顶单击：照常打开面板（捕获释放后再开，事件顺序干净）
+                if (panel_ && !panel_->visible()) {
+                    panel_->showNear(pos_.x, pos_.y);
+                }
+                render();
+                return 0;
+            }
             if (!dragging_) return 0;
             dragging_ = false;
             ReleaseCapture();
@@ -797,6 +1173,11 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                 dragging_ = false;
                 ReleaseCapture();
             }
+            pendingPetting_ = false;  // 双击取消摸头判定
+            if (pettingActive_) {
+                pettingActive_ = false;
+                pet_.endPetting();
+            }
             if (panel_ && !panel_->visible()) panel_->showNear(pos_.x, pos_.y);
             return 0;
         }
@@ -815,12 +1196,17 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         }
 
         case WM_CAPTURECHANGED:
-            // 例如 Alt+Tab 抢走鼠标捕获时，把拖动状态复位
+            // 例如 Alt+Tab 抢走鼠标捕获时，把拖动/摸头状态复位
             if (dragging_) {
                 dragging_ = false;
                 pet_.endDrag({0.0f, 0.0f},
                              {static_cast<float>(pos_.x), static_cast<float>(pos_.y)});
                 render();
+            }
+            pendingPetting_ = false;
+            if (pettingActive_) {
+                pettingActive_ = false;
+                pet_.endPetting();
             }
             return 0;
 

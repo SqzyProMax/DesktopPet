@@ -54,6 +54,20 @@ public:
     // 生活小助手提醒时用的「开心一下」动作（不触发交互事件，也不覆盖当前气泡）
     void playCheer();
 
+    // ---- v3.5 情感版 ----
+    // A2 摸头杀：按住头顶并左右轻移 = 抚摸。窗口层先用 isHeadArea 判定按下位置，
+    // 横向移动就进入摸头（闭眼蹭蹭 + 呼噜呼噜），拖拽位移太大则转拎起。
+    bool isHeadArea(float localX, float localY) const;
+    void beginPetting();
+    void updatePetting(float deltaX);  // 累计的横向位移驱动「蹭蹭」摆动
+    void endPetting();                 // 松手：好感微涨由窗口层处理
+
+    // B2 作息：0 清醒 ~ 1 犯困（深夜）。眼皮耷拉、动作放缓、冒 Zzz
+    void setSleepiness(float s);
+    // 节日装扮与表情（窗口层按日期/情绪设置，computeFrame 透传给渲染层）
+    void setOutfit(int outfit);
+    void setMood(int mood);
+
     // 外部动画脉冲（插件用）：键盘反应的敲击节拍 / 走路时的弹跳节奏。
     // 只让 squash 短暂压扁再回弹，不改变状态机。
     void nudgeTyping();
@@ -71,9 +85,14 @@ public:
 private:
     // 点击/待机时随机播放的互动动作
     enum class Reaction {
-        Jump,    // 跳一下（压扁 -> 腾空 -> 回弹）
-        Wiggle,  // 摇头晃脑
-        Hearts   // 害羞晃两下，头顶冒爱心
+        Jump,     // 跳一下（压扁 -> 腾空 -> 回弹）
+        Wiggle,   // 摇头晃脑
+        Hearts,   // 害羞晃两下，头顶冒爱心
+        Purr,     // A2 摸头呼噜：闭眼蹭蹭（持续型，由 endPetting 结束）
+        Stretch,  // E2 伸懒腰：往上抻一下再软下来
+        Doze,     // E2 打盹点头：闭眼点两下头
+        Peek,     // E2 好奇仰望：看向上方再回来
+        Hop       // E2 小碎跳：原地轻跳两下
     };
 
     void emit(EventType type, Vec2 local, Vec2 screen);
@@ -107,6 +126,14 @@ private:
 
     // 外部脉冲剩余时间（nudgeTyping/nudgeStep 设置，tick 中衰减）
     uint32_t pulseMs_ = 0;
+
+    // ---- v3.5 情感版 ----
+    uint32_t petMs_ = 0;           // 摸头持续时长（Purr 动作用）
+    float petPhase_ = 0.0f;        // 蹭蹭摆动相位（updatePetting 的位移累积驱动）
+    float sleepiness_ = 0.0f;      // 0 清醒 ~ 1 犯困（B2 作息）
+    int outfit_ = 0;               // 节日装扮（窗口层设置）
+    int mood_ = 0;                 // 表情（窗口层设置）
+    uint32_t nextGestureMs_ = 0;   // 下一次随机待机小动作的时间点（elapsedMs_ 基准）
 
     // 动作平滑：把目标帧的连续参数用指数缓动追到显示帧上，打断/切换动作时不会跳变
     PetFrame visual_{};
