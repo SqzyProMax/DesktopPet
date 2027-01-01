@@ -35,6 +35,7 @@ std::wstring exeDir() {
     return p;
 }
 
+
 std::wstring localDataDir() {
     wchar_t base[MAX_PATH]{};
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, base))) {
@@ -349,6 +350,7 @@ bool QuickPanel::create(HINSTANCE hInst, Win32LayeredWindow* host) {
     host_ = host;
     dataDir_ = localDataDir();
     loadPanelPos();
+    loadPanelZoom();
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -670,7 +672,9 @@ void QuickPanel::paint() {
         if (t > 1.0f) t = 1.0f;
         const float e = 1.0f - std::pow(1.0f - t, 3.0f);
         alpha = static_cast<int>(std::lround(70.0f + 185.0f * e));
-        drawY = targetPosY_ + static_cast<int>(std::lround((1.0f - e) * uiPx(9.0f)));
+        drawY = targetPosY_ + static_cast<int>(
+                                   std::lround((1.0f - e) * 9.0f * uiScale() *
+                                               panelZoom()));
     }
     posY_ = drawY;
 
@@ -711,6 +715,23 @@ void QuickPanel::savePanelPos() {
     if (dataDir_.empty()) return;
     writeTextFile(dataDir_ + L"\\panel_pos.txt",
                   std::to_wstring(manualX_) + L"," + std::to_wstring(manualY_));
+}
+
+void QuickPanel::loadPanelZoom() {
+    const std::wstring text = trim(readTextFile(dataDir_ + L"\\panel_scale.txt"));
+    if (text.empty()) return;
+    try {
+        const float z = std::stof(text);
+        if (z >= 0.5f && z <= 2.0f) setPanelZoom(z);  // setPanelZoom 内部还会夹到 70%~150%
+    } catch (...) {
+    }
+}
+
+void QuickPanel::savePanelZoom() {
+    if (dataDir_.empty()) return;
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"%.2f", panelZoom());
+    writeTextFile(dataDir_ + L"\\panel_scale.txt", buf);
 }
 
 void QuickPanel::showNear(int petX, int petY) {
@@ -767,7 +788,7 @@ void QuickPanel::showNear(int petX, int petY) {
 
     posX_ = x;
     targetPosY_ = y;
-    posY_ = y + uiPx(9.0f);  // 入场从略低 9px 处滑上来
+    posY_ = y + static_cast<int>(std::lround(9.0f * uiScale() * panelZoom()));  // 入场从略低处滑上来
     width_ = w;
     height_ = h;
 
@@ -1005,6 +1026,20 @@ void QuickPanel::launchTool(int index, bool& stayOpen) {
 
 void QuickPanel::handleClick(int id) {
     if (!host_ || id == kPanelNone) return;
+
+    // 页头缩放：[-] / [+] 步进 10%，70%~150%，状态存 panel_scale.txt
+    if (id == kPanelZoomOut || id == kPanelZoomIn) {
+        const float z0 = panelZoom();
+        setPanelZoom(z0 + (id == kPanelZoomIn ? 0.1f : -0.1f));
+        if (panelZoom() != z0) {
+            savePanelZoom();
+            const int cx = posX_ + width_ / 2;
+            paint();  // 重测新尺寸（paint 内部会把位置夹回工作区、底边锚定）
+            posX_ = cx - width_ / 2;
+            paint();  // 水平中心锚定后再夹一次
+        }
+        return;
+    }
 
     // 侧栏小齿轮：展开 / 收起插件开关弹层
     if (id == kPanelGear) {
@@ -1388,7 +1423,7 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             pressId_ = kPanelNone;
             if (hit != kPanelNone) {
                 // 在点击处画一圈淡淡的涟漪，随后执行动作
-                const float sc = uiScale();
+                const float sc = uiScale() * panelZoom();
                 rippleX_ = static_cast<float>(x) / sc;
                 rippleY_ = static_cast<float>(y) / sc;
                 rippleStartMs_ = GetTickCount64();

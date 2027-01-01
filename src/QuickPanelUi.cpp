@@ -23,6 +23,11 @@ constexpr float kContentX = kSideW + 20.0f;               // 内容区左边界�
 constexpr float kContentW = kCardW - kContentX - 20.0f;   // 内容区宽度 388
 constexpr float kMinCardH = 400.0f;  // 侧栏 5 个导航项 + 底部时钟区的最小高度
 
+// 面板用户缩放（叠加在系统 DPI 之上）：页头 [-] 100% [+] 调整，quickPanelZoom 读写
+constexpr float kPanelZoomMin = 0.7f;
+constexpr float kPanelZoomMax = 1.5f;
+float gPanelZoom = 1.0f;
+
 // ---------------------------------------------------------------------------
 // 配色：深靛蓝侧栏 + 明亮的多彩语义色，克制但不再一片灰
 // ---------------------------------------------------------------------------
@@ -756,6 +761,36 @@ void drawHeader(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float ca
     text(g, title, x + 13.0f, cy, 20.0f, kInk, true, 0, true);
     text(g, sub, x + 13.0f, subY, 12.5f, kInkSub, false, 0, true);
 
+    // 页头右侧：缩放控件 [-] 100% [+]（在收起按钮左边）
+    {
+        const float pw = 96.0f, ph = 26.0f;
+        const float px = cardX + kCardW - 42.0f - 10.0f - pw;
+        const float py = cardY + 19.0f;
+        fillRound(g, px, py, pw, ph, ph * 0.5f, kSurface);
+        strokeRound(g, px, py, pw, ph, ph * 0.5f, kLine, 1.0f);
+        const bool hovOut = m.hoverId == kPanelZoomOut || m.pressId == kPanelZoomOut;
+        const bool hovIn = m.hoverId == kPanelZoomIn || m.pressId == kPanelZoomIn;
+        if (hovOut) fillRound(g, px, py, 30.0f, ph, ph * 0.5f, kHover);
+        if (hovIn) fillRound(g, px + pw - 30.0f, py, 30.0f, ph, ph * 0.5f, kHover);
+        const float pcy = py + ph * 0.5f;
+        Gdiplus::Pen penOut(hovOut ? kIndigo : kInkSub, 1.8f);
+        penOut.SetStartCap(Gdiplus::LineCapRound);
+        penOut.SetEndCap(Gdiplus::LineCapRound);
+        g.DrawLine(&penOut, px + 11.0f, pcy, px + 19.0f, pcy);  // -
+        Gdiplus::Pen penIn(hovIn ? kIndigo : kInkSub, 1.8f);
+        penIn.SetStartCap(Gdiplus::LineCapRound);
+        penIn.SetEndCap(Gdiplus::LineCapRound);
+        const float plusX = px + pw - 15.0f;
+        g.DrawLine(&penIn, plusX - 4.0f, pcy, plusX + 4.0f, pcy);  // +
+        g.DrawLine(&penIn, plusX, pcy - 4.0f, plusX, pcy + 4.0f);
+        wchar_t pct[16]{};
+        std::swprintf(pct, 16, L"%d%%",
+                      static_cast<int>(std::lround(panelZoom() * 100.0f)));
+        text(g, pct, px + pw * 0.5f, pcy, 10.0f, kInkSub, false, 1, true);
+        pushHit(hits, kPanelZoomOut, px, py, 30.0f, ph);
+        pushHit(hits, kPanelZoomIn, px + pw - 30.0f, py, 30.0f, ph);
+    }
+
     // 右上角「收起面板」按钮：圆形淡色底，悬停加深。面板打开后会一直留在桌面，只有点这里才收起
     {
         const float bx = cardX + kCardW - 42.0f;
@@ -1442,10 +1477,18 @@ void drawRipple(Gdiplus::Graphics& g, const Gdiplus::GraphicsPath& clipPath, flo
 
 }  // namespace
 
+float panelZoom() { return gPanelZoom; }
+
+void setPanelZoom(float z) {
+    if (z < kPanelZoomMin) z = kPanelZoomMin;
+    if (z > kPanelZoomMax) z = kPanelZoomMax;
+    gPanelZoom = z;
+}
+
 void renderQuickPanel(Gdiplus::Graphics& g, int& outWidth, int& outHeight,
                       const PanelModel& m, std::vector<PanelHit>& outHits) {
     outHits.clear();
-    const float scale = uiScale();
+    const float scale = uiScale() * gPanelZoom;
     // 重要：本函数会被同一个 Graphics（面板的持久画布）反复调用。
     // 先把调用前的状态存起来，并从单位变换开始，结束时恢复，
     // 否则 ScaleTransform 会随每次重绘不断累积（1.5^n 倍放大）。

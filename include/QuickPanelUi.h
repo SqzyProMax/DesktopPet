@@ -85,7 +85,9 @@ enum PanelHitId {
     kPanelShot = 150,         // 快捷工具页：快捷截图
 
     kPanelGear = 91,          // 侧栏底部小齿轮：展开/收起插件开关弹层
-    kPanelClose = 90          // 右上角「收起面板」按钮（只有它和退出程序能收起面板）
+    kPanelClose = 90,         // 右上角「收起面板」按钮（只有它和退出程序能收起面板）
+    kPanelZoomOut = 92,       // 页头缩放：缩小面板
+    kPanelZoomIn = 93         // 页头缩放：放大面板
 };
 
 // 图标种类（面板自绘线性图标）
@@ -216,5 +218,9 @@ struct PanelHit {
 // 绘制整个面板到 g；返回面板窗口尺寸（含四周阴影留白），并填充可点击区域（窗口坐标）
 void renderQuickPanel(Gdiplus::Graphics& g, int& outWidth, int& outHeight,
                       const PanelModel& model, std::vector<PanelHit>& outHits);
+
+// 面板缩放（用户可调，叠加在系统 DPI 之上）：1.0 = 100%，范围 0.7 ~ 1.5，步进 10%
+float panelZoom();
+void setPanelZoom(float z);
 
 }  // namespace pet

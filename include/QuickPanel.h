@@ -67,6 +67,8 @@ private:
     void copyWordToClipboard();
     void loadPanelPos();
     void savePanelPos();
+    void loadPanelZoom();
+    void savePanelZoom();
 
     HINSTANCE hInst_ = nullptr;
     Win32LayeredWindow* host_ = nullptr;
