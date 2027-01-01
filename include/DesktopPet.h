@@ -19,6 +19,14 @@ public:
     static constexpr float kAnchorY = kHeight - 8.0f;
     static constexpr uint32_t kTickMs = 33;  // 约 30 FPS 的定时器间隔，动作更顺滑
 
+    // 角色本体在画布内的可见范围（设计坐标，静止姿态的紧致包围盒）。
+    // 四周透明留白只给气泡/跳跃/特效用，不参与「贴屏幕边」的边界判断——
+    // 这样桌宠能真正坐到屏幕边缘和角落里，而不是被透明边框提前挡住。
+    static constexpr float kBodyLeft = 74.0f;
+    static constexpr float kBodyRight = kWidth - 74.0f;
+    static constexpr float kBodyTop = 144.0f;
+    static constexpr float kBodyBottom = kHeight - 2.0f;
+
     explicit DesktopPet(std::unique_ptr<IPetRenderer> renderer);
 
     void setRenderer(std::unique_ptr<IPetRenderer> renderer);

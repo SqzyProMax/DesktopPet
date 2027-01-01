@@ -743,8 +743,10 @@ void QuickPanel::showNear(int petX, int petY) {
     const int maxX = std::max(minX, static_cast<int>(wa.right) - w - margin);
     const int minY = static_cast<int>(wa.top) + margin;
     const int maxY = std::max(minY, static_cast<int>(wa.bottom) - h - margin);
-    const int petW = uiPx(static_cast<float>(DesktopPet::kWidth));
-    const int petH = uiPx(static_cast<float>(DesktopPet::kHeight));
+    const int petW = uiPx(DesktopPet::kBodyRight - DesktopPet::kBodyLeft);
+    const int petH = uiPx(DesktopPet::kBodyBottom - DesktopPet::kBodyTop);
+    const int bodyX = petX + uiPx(DesktopPet::kBodyLeft);
+    const int bodyY = petY + uiPx(DesktopPet::kBodyTop);
 
     int x = 0, y = 0;
     bool placedAtManual = false;
@@ -752,7 +754,7 @@ void QuickPanel::showNear(int petX, int petY) {
     if (manualPos_) {
         const int mx = std::clamp(manualX_, minX, maxX);
         const int my = std::clamp(manualY_, minY, maxY);
-        if (overlapArea(mx, my, w, h, petX, petY, petW, petH) == 0) {
+        if (overlapArea(mx, my, w, h, bodyX, bodyY, petW, petH) == 0) {
             x = mx;
             y = my;
             placedAtManual = true;
@@ -760,7 +762,7 @@ void QuickPanel::showNear(int petX, int petY) {
     }
     // 2) 否则自动找一个不挡住桌宠的位置（左右并排优先，其次上下）
     if (!placedAtManual) {
-        placePanelNearPet(petX, petY, petW, petH, w, h, wa, margin, x, y);
+        placePanelNearPet(bodyX, bodyY, petW, petH, w, h, wa, margin, x, y);
     }
 
     posX_ = x;

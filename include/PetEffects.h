@@ -168,9 +168,22 @@ inline void drawSpeechBubble(Gdiplus::Graphics& g, const PetFrame& frame,
     const float bubbleH = std::max(bound.Height + kPadY * 2.0f, 34.0f);
 
     const float cx = canvasW * 0.5f;
-    const float bottom = canvasH - 190.0f;  // 气泡底边（尾巴根部）：贴近头顶，尾巴尖距头顶约一个呼吸空间
-    const float left = cx - bubbleW * 0.5f;
-    const float top = bottom - bubbleH;
+    float left = cx - bubbleW * 0.5f;
+    float top = canvasH - 190.0f - bubbleH;  // 默认：气泡底边（尾巴根部）贴近头顶
+
+    // 贴屏幕边时窗口的透明留白会探出屏幕：把气泡整体推回屏幕内的可见区域
+    if (frame.safeRight - frame.safeLeft > bubbleW) {
+        if (left + bubbleW > frame.safeRight) left = frame.safeRight - bubbleW;
+        if (left < frame.safeLeft) left = frame.safeLeft;
+    }
+    if (frame.safeBottom - frame.safeTop > bubbleH) {
+        if (top < frame.safeTop) top = frame.safeTop;
+        if (top + bubbleH > frame.safeBottom) top = frame.safeBottom - bubbleH;
+    }
+    const float bottom = top + bubbleH;  // 气泡底边（尾巴根部）
+    // 尾巴根部优先指向头顶中心，但必须落在气泡底边范围内
+    const float tailX = std::clamp(cx, left + 14.0f, left + bubbleW - 14.0f);
+    const float pivotX = left + bubbleW * 0.5f;
 
     const float alpha = std::clamp(frame.bubbleAlpha, 0.0f, 1.0f);
     const BYTE fillA = static_cast<BYTE>(alpha * 246.0f);
@@ -181,9 +194,9 @@ inline void drawSpeechBubble(Gdiplus::Graphics& g, const PetFrame& frame,
     if (std::abs(frame.bubbleScale - 1.0f) > 0.001f) {
         Gdiplus::Matrix m;
         // GDI+ 的 Append 按调用顺序作用于点：先平移到原点 -> 缩放 -> 再移回
-        m.Translate(-cx, -bottom, Gdiplus::MatrixOrderAppend);
+        m.Translate(-pivotX, -bottom, Gdiplus::MatrixOrderAppend);
         m.Scale(frame.bubbleScale, frame.bubbleScale, Gdiplus::MatrixOrderAppend);
-        m.Translate(cx, bottom, Gdiplus::MatrixOrderAppend);
+        m.Translate(pivotX, bottom, Gdiplus::MatrixOrderAppend);
         g.MultiplyTransform(&m, Gdiplus::MatrixOrderPrepend);
     }
 
@@ -200,9 +213,9 @@ inline void drawSpeechBubble(Gdiplus::Graphics& g, const PetFrame& frame,
     constexpr float kTailHalf = 5.5f;
     constexpr float kTailH = 8.0f;
     Gdiplus::PointF tail[3] = {
-        {cx - kTailHalf, bottom - 1.0f},
-        {cx + kTailHalf, bottom - 1.0f},
-        {cx, bottom + kTailH}
+        {tailX - kTailHalf, bottom - 1.0f},
+        {tailX + kTailHalf, bottom - 1.0f},
+        {tailX, bottom + kTailH}
     };
     g.FillPolygon(&fillBrush, tail, 3);
     g.DrawLine(&borderPen, tail[0].X, tail[0].Y, tail[2].X, tail[2].Y);

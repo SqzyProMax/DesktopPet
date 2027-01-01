@@ -246,11 +246,38 @@ void Win32LayeredWindow::removeTrayIcon() {
     trayAdded_ = false;
 }
 
+POINT defaultPetHome() {
+    RECT work{};
+    if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
+        work = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    }
+    POINT p{};
+    // 角色本体贴到工作区右下角（透明留白允许探出屏幕）
+    p.x = static_cast<LONG>(work.right) - uiPx(DesktopPet::kBodyRight) - uiPx(18.0f);
+    p.y = static_cast<LONG>(work.bottom) - uiPx(DesktopPet::kBodyBottom) - uiPx(2.0f);
+    return p;
+}
+
+void Win32LayeredWindow::clampWindowToBody(int& x, int& y) const {
+    const int virtX = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int virtY = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int virtW = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int virtH = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    const int bodyL = uiPx(DesktopPet::kBodyLeft);
+    const int bodyT = uiPx(DesktopPet::kBodyTop);
+    const int bodyR = uiPx(DesktopPet::kBodyRight);
+    const int bodyB = uiPx(DesktopPet::kBodyBottom);
+    // 只要求角色本体留在虚拟桌面内：窗口四周透明留白允许探出屏幕
+    if (virtW >= bodyR - bodyL) {
+        x = clampInt(x, virtX - bodyL, virtX + virtW - bodyR);
+    }
+    if (virtH >= bodyB - bodyT) {
+        y = clampInt(y, virtY - bodyT, virtY + virtH - bodyB);
+    }
+}
+
 void Win32LayeredWindow::moveToHome() {
-    const int sw = GetSystemMetrics(SM_CXSCREEN);
-    const int sh = GetSystemMetrics(SM_CYSCREEN);
-    pos_ = {sw - uiPx(static_cast<float>(DesktopPet::kWidth)) - uiPx(36.0f),
-            sh - uiPx(static_cast<float>(DesktopPet::kHeight)) - uiPx(72.0f)};
+    pos_ = defaultPetHome();
 }
 
 void Win32LayeredWindow::updateLookAtCursor() {
@@ -284,14 +311,9 @@ void Win32LayeredWindow::pluginCheer() {
 
 bool Win32LayeredWindow::pluginMovePetBy(int dx, int dy) {
     if (!hwnd_ || dragging_) return false;
-    const int virtX = GetSystemMetrics(SM_XVIRTUALSCREEN);
-    const int virtY = GetSystemMetrics(SM_YVIRTUALSCREEN);
-    const int maxX = virtX + GetSystemMetrics(SM_CXVIRTUALSCREEN) -
-                     uiPx(static_cast<float>(DesktopPet::kWidth));
-    const int maxY = virtY + GetSystemMetrics(SM_CYVIRTUALSCREEN) -
-                     uiPx(static_cast<float>(DesktopPet::kHeight));
-    const int newX = clampInt(pos_.x + dx, virtX, maxX);
-    const int newY = clampInt(pos_.y + dy, virtY, maxY);
+    int newX = pos_.x + dx;
+    int newY = pos_.y + dy;
+    clampWindowToBody(newX, newY);
     if (newX == pos_.x && newY == pos_.y) return false;  // 已顶到边界
     pos_ = {newX, newY};
     SetWindowPos(hwnd_, nullptr, newX, newY, 0, 0,
@@ -610,7 +632,18 @@ void Win32LayeredWindow::render() {
         // 设计坐标(340x320) -> 物理像素：整个桌宠画布（含气泡与特效）按 DPI 缩放
         const float s = uiScale();
         if (s != 1.0f) graphics_->ScaleTransform(s, s);
-        renderer->drawFrame(*graphics_, pet_.frame());
+        // 气泡可见安全区：把屏幕边界换算到画布坐标。窗口贴边时透明留白会探出屏幕，
+        // 渲染层据此把气泡推进可见区域里（不会跟着跑出屏幕看不见）
+        PetFrame f = pet_.frame();
+        const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        f.safeLeft = static_cast<float>(vx - pos_.x) / s;
+        f.safeTop = static_cast<float>(vy - pos_.y) / s;
+        f.safeRight = static_cast<float>(vx + vw - pos_.x) / s;
+        f.safeBottom = static_cast<float>(vy + vh - pos_.y) / s;
+        renderer->drawFrame(*graphics_, f);
         if (s != 1.0f) graphics_->ResetTransform();
     }
 
@@ -717,15 +750,10 @@ LRESULT Win32LayeredWindow::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             if (!dragging_) return 0;
             const int curX = xOf(lp) + pos_.x;
             const int curY = yOf(lp) + pos_.y;
-            // 限制在虚拟桌面范围内，避免把宠物拖丢到屏幕外找不回来
-            const int virtX = GetSystemMetrics(SM_XVIRTUALSCREEN);
-            const int virtY = GetSystemMetrics(SM_YVIRTUALSCREEN);
-            const int maxX = virtX + GetSystemMetrics(SM_CXVIRTUALSCREEN) -
-                             uiPx(static_cast<float>(DesktopPet::kWidth));
-            const int maxY = virtY + GetSystemMetrics(SM_CYVIRTUALSCREEN) -
-                             uiPx(static_cast<float>(DesktopPet::kHeight));
-            const int newX = clampInt(downWindow_.x + (curX - downScreen_.x), virtX, maxX);
-            const int newY = clampInt(downWindow_.y + (curY - downScreen_.y), virtY, maxY);
+            // 按角色本体限制位置（透明留白可探出屏幕）：角色能贴边贴角，又不会拖丢
+            int newX = downWindow_.x + (curX - downScreen_.x);
+            int newY = downWindow_.y + (curY - downScreen_.y);
+            clampWindowToBody(newX, newY);
             // 倾斜角度按设计像素的速度计算，高 DPI 下手感与 100% 一致
             const float dx = static_cast<float>(newX - pos_.x) / uiScale();
             pos_ = {newX, newY};

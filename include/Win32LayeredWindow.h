@@ -64,6 +64,9 @@ private:
     bool createSurface();
     void render();
     void cleanup();
+    // 按「角色本体」而非整块透明画布限制窗口位置：透明留白可以探出屏幕，
+    // 这样角色能真正贴到屏幕边缘与角落（也防止拖丢）
+    void clampWindowToBody(int& x, int& y) const;
 
     friend class QuickPanel;
 
@@ -129,5 +132,9 @@ private:
     static constexpr UINT kMenuShot = 1008;      // 快捷截图
     static constexpr UINT kMenuSettings = 1009;  // 插件开关（打开面板并展开弹层）
 };
+
+// 桌宠默认的「家」位置（窗口左上角坐标）：角色本体贴在工作区右下角。
+// 注意返回的是整块画布窗口的坐标，透明留白可能探出屏幕——这是有意的。
+POINT defaultPetHome();
 
 }  // namespace pet

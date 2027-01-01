@@ -67,12 +67,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
         }
     });
 
-    // 初始位置放在主屏右下角偏上一点
-    const int x = GetSystemMetrics(SM_CXSCREEN) - pet::uiPx(pet::DesktopPet::kWidth) - pet::uiPx(36);
-    const int y = GetSystemMetrics(SM_CYSCREEN) - pet::uiPx(pet::DesktopPet::kHeight) - pet::uiPx(72);
+    // 初始位置：角色本体贴在工作区右下角（透明留白探出屏幕这边不碍事）
+    const POINT startPos = pet::defaultPetHome();
 
     pet::Win32LayeredWindow window(hInst, desktopPet);
-    if (!window.create(x, y)) {
+    if (!window.create(startPos.x, startPos.y)) {
         const std::wstring msg = std::wstring(L"创建桌面宠物窗口失败：\n") +
                                  window.lastError() +
                                  L"\n（诊断日志位于 exe 同目录）";
