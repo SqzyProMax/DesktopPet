@@ -522,6 +522,17 @@ void QuickPanel::destroySurface() {
     surfW_ = surfH_ = 0;
 }
 
+void QuickPanel::clampPanelPos(const RECT& wa) {
+    // 半隐藏：面板可以拖出屏幕，但至少留一条「把手」露在外面，随时能拖回来
+    const int strip = uiPx(56.0f);
+    const int minX = static_cast<int>(wa.left) - width_ + strip;
+    const int maxX = std::max(minX, static_cast<int>(wa.right) - strip);
+    const int minY = static_cast<int>(wa.top) - height_ + strip;
+    const int maxY = std::max(minY, static_cast<int>(wa.bottom) - strip);
+    posX_ = std::clamp(posX_, minX, maxX);
+    targetPosY_ = std::clamp(targetPosY_, minY, maxY);
+}
+
 void QuickPanel::paint() {
     if (!hwnd_ || !hdcScreen_) return;
 
@@ -534,32 +545,41 @@ void QuickPanel::paint() {
         model.rippleT = std::min(t, 0.98f);
     }
 
-    // 第一遍渲染到临时画布，只为量出本次页面尺寸
+    // 量出页面尺寸：probe 也要跑一遍完整渲染（很贵），所以按签名缓存——
+    // 只有页面 / 任务数 / 用户尺寸 / 倒计时横幅变化时才需要重新量
     int w = 0, h = 0;
-    {
+    const int sigView = static_cast<int>(model.view);
+    const size_t sigTasks = model.tasks.size();
+    const float sigW = userCardW();
+    const float sigH = userCardH();
+    const bool sigBanner = !model.countdownLine.empty();
+    if (sigView != sizeSigView_ || sigTasks != sizeSigTasks_ ||
+        sigW != sizeSigW_ || sigH != sizeSigH_ || sigBanner != sizeSigBanner_) {
         Gdiplus::Bitmap probe(4, 4, PixelFormat32bppARGB);
         Gdiplus::Graphics pg(&probe);
         std::vector<PanelHit> dummy;
         renderQuickPanel(pg, w, h, model, dummy);
+        if (w <= 0 || h <= 0) return;
+        sizeSigView_ = sigView;
+        sizeSigTasks_ = sigTasks;
+        sizeSigW_ = sigW;
+        sizeSigH_ = sigH;
+        sizeSigBanner_ = sigBanner;
+    } else {
+        w = width_;
+        h = height_;
     }
-    if (w <= 0 || h <= 0) return;
 
     RECT wa{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
-    const int margin = uiPx(8.0f);
 
-    // 同一位置切换页面高度时保持底边不动，看起来更稳（拖拽缩放时由拖拽逻辑定位）
+    // 同一位置切换页面高度时保持底边不动（用旧 height_ 比较，width_/height_ 在补偿后更新）
     if (visible_ && height_ > 0 && height_ != h && !resizing_) {
         targetPosY_ += height_ - h;
     }
     width_ = w;
     height_ = h;
-    posX_ = std::clamp(posX_, static_cast<int>(wa.left) + margin,
-                       std::max(static_cast<int>(wa.left) + margin,
-                                static_cast<int>(wa.right) - width_ - margin));
-    targetPosY_ = std::clamp(targetPosY_, static_cast<int>(wa.top) + margin,
-                             std::max(static_cast<int>(wa.top) + margin,
-                                      static_cast<int>(wa.bottom) - height_ - margin));
+    clampPanelPos(wa);
 
     // 入场动画：整体淡入 + 自下向上滑入 9px（克制、不浮夸）
     int alpha = 255;
@@ -717,10 +737,12 @@ void QuickPanel::showNear(int petX, int petY) {
     RECT wa{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
     const int margin = uiPx(10.0f);
-    const int minX = static_cast<int>(wa.left) + margin;
-    const int maxX = std::max(minX, static_cast<int>(wa.right) - w - margin);
-    const int minY = static_cast<int>(wa.top) + margin;
-    const int maxY = std::max(minY, static_cast<int>(wa.bottom) - h - margin);
+    // 手动位置（含贴边半隐藏）用「留把手」范围；自动摆放仍要求完整落在工作区
+    const int strip = uiPx(56.0f);
+    const int minX = static_cast<int>(wa.left) - w + strip;
+    const int maxX = std::max(minX, static_cast<int>(wa.right) - strip);
+    const int minY = static_cast<int>(wa.top) - h + strip;
+    const int maxY = std::max(minY, static_cast<int>(wa.bottom) - strip);
     const int petW = uiPx(DesktopPet::kBodyRight - DesktopPet::kBodyLeft);
     const int petH = uiPx(DesktopPet::kBodyBottom - DesktopPet::kBodyTop);
     const int bodyX = petX + uiPx(DesktopPet::kBodyLeft);
@@ -728,11 +750,16 @@ void QuickPanel::showNear(int petX, int petY) {
 
     int x = 0, y = 0;
     bool placedAtManual = false;
-    // 1) 用户手动拖过位置：只要还在工作区内、并且没压到桌宠，就留在原地
+    // 1) 用户手动拖过位置：还在允许范围内、并且没压到桌宠，就留在原地
     if (manualPos_) {
         const int mx = std::clamp(manualX_, minX, maxX);
         const int my = std::clamp(manualY_, minY, maxY);
-        if (overlapArea(mx, my, w, h, bodyX, bodyY, petW, petH) == 0) {
+        // 半隐藏状态（探出屏幕）不做压宠检查：露出来的只有一条把手，随取随用
+        const bool tucked = mx < static_cast<int>(wa.left) ||
+                            mx + w > static_cast<int>(wa.right) ||
+                            my < static_cast<int>(wa.top) ||
+                            my + h > static_cast<int>(wa.bottom);
+        if (tucked || overlapArea(mx, my, w, h, bodyX, bodyY, petW, petH) == 0) {
             x = mx;
             y = my;
             placedAtManual = true;
@@ -1247,9 +1274,18 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                         if (dragMoved_) {
                             posX_ = dragStartX_ + dx;
                             targetPosY_ = dragStartY_ + dy;
-                            openAnimating_ = false;
-                            rippleActive_ = false;
-                            paint();  // paint 内部会把位置夹回工作区
+                            if (openAnimating_ || rippleActive_) {
+                                // 拖动打断动画：先补画一帧完成态，之后只挪窗口
+                                openAnimating_ = false;
+                                rippleActive_ = false;
+                                paint();
+                            }
+                            RECT wa{};
+                            SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+                            clampPanelPos(wa);
+                            // 拖动只挪窗口不重画：内容没变，整帧重画是拖动卡顿的大头
+                            SetWindowPos(hwnd_, nullptr, posX_, targetPosY_, 0, 0,
+                                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
                         }
                         return 0;
                     }

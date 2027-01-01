@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cwchar>
 #include <initializer_list>
+#include <map>
+#include <memory>
 #include <vector>
 
 namespace pet {
@@ -114,10 +116,29 @@ const wchar_t* uiFamily() {
     return fam;
 }
 
-Gdiplus::Font makeFont(float size, bool bold) {
-    return Gdiplus::Font(uiFamily(), size,
-                         bold ? Gdiplus::FontStyleBold : Gdiplus::FontStyleRegular,
-                         Gdiplus::UnitPixel);
+// 字体缓存：Gdiplus::Font 构造要做字体匹配（较贵），一帧要画几百段文字，
+// 全部按「字号 × 粗细」缓存起来，渲染热路径省掉这一大截
+const Gdiplus::Font* cachedFont(float size, bool bold) {
+    struct Key {
+        int size;  // 0.25px 精度
+        bool bold;
+        bool operator<(const Key& o) const {
+            return size != o.size ? size < o.size : (!bold && o.bold);
+        }
+    };
+    static std::map<Key, std::unique_ptr<Gdiplus::Font>> cache;
+    const Key key{static_cast<int>(std::lround(size * 4.0f)), bold};
+    auto it = cache.find(key);
+    if (it == cache.end()) {
+        it = cache
+                 .emplace(key,
+                          std::make_unique<Gdiplus::Font>(
+                              uiFamily(), size,
+                              bold ? Gdiplus::FontStyleBold : Gdiplus::FontStyleRegular,
+                              Gdiplus::UnitPixel))
+                 .first;
+    }
+    return it->second.get();
 }
 
 // 把设计坐标吸附到物理像素网格上，避免高 DPI 下文字落在半个像素上发虚
@@ -129,7 +150,7 @@ void text(Gdiplus::Graphics& g, const std::wstring& s, float x, float y, float s
           const Gdiplus::Color& color, bool bold = false, int align = 0,
           bool vcenter = true) {
     if (s.empty()) return;
-    Gdiplus::Font font = makeFont(size, bold);
+    const Gdiplus::Font* font = cachedFont(size, bold);
     Gdiplus::StringFormat fmt;
     fmt.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap |
                        Gdiplus::StringFormatFlagsNoClip |
@@ -140,19 +161,19 @@ void text(Gdiplus::Graphics& g, const std::wstring& s, float x, float y, float s
     fmt.SetLineAlignment(vcenter ? Gdiplus::StringAlignmentCenter
                                  : Gdiplus::StringAlignmentNear);
     Gdiplus::SolidBrush brush(color);
-    g.DrawString(s.c_str(), static_cast<INT>(s.size()), &font,
+    g.DrawString(s.c_str(), static_cast<INT>(s.size()), font,
                  Gdiplus::PointF(snap(x), snap(y)), &fmt, &brush);
 }
 
 Gdiplus::SizeF measure(Gdiplus::Graphics& g, const std::wstring& s, float size,
                        bool bold = false) {
-    Gdiplus::Font font = makeFont(size, bold);
+    const Gdiplus::Font* font = cachedFont(size, bold);
     Gdiplus::StringFormat fmt;
     fmt.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap |
                        Gdiplus::StringFormatFlagsNoClip |
                        Gdiplus::StringFormatFlagsMeasureTrailingSpaces);
     Gdiplus::RectF bound;
-    g.MeasureString(s.c_str(), static_cast<INT>(s.size()), &font,
+    g.MeasureString(s.c_str(), static_cast<INT>(s.size()), font,
                     Gdiplus::PointF(0.0f, 0.0f), &fmt, &bound);
     return Gdiplus::SizeF(bound.Width, bound.Height);
 }

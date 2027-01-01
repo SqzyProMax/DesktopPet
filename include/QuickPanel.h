@@ -52,6 +52,8 @@ private:
     void pickWord();
     void buildModel(PanelModel& model) const;
     void paint();
+    // 把面板位置钳到「至少留一条把手露在屏幕内」的范围（允许贴边半隐藏）
+    void clampPanelPos(const RECT& wa);
     void handleClick(int id);
     void petSay(const std::wstring& text, uint32_t durationMs = 2400);
     void petCheer();
@@ -109,6 +111,13 @@ private:
     bool openAnimating_ = false;
     int targetPosY_ = 0;            // 面板目标顶部位置（物理像素）
     int tickCount_ = 0;
+
+    // 页面尺寸签名：只有这些变化时才需要重新量尺寸（省掉每帧一次的 probe 渲染）
+    int sizeSigView_ = -1;
+    size_t sizeSigTasks_ = 0;
+    float sizeSigW_ = 0.0f;
+    float sizeSigH_ = 0.0f;
+    bool sizeSigBanner_ = false;
 
     // 拖动换位：按住面板空白处拖动，位置记到 panel_pos.txt，下次打开仍在原地
     bool draggingPanel_ = false;
