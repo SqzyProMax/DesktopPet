@@ -7,6 +7,8 @@
   <img alt="c++" src="https://img.shields.io/badge/C%2B%2B-17-00599c?style=flat-square&logo=cplusplus&logoColor=white" />
   <img alt="deps" src="https://img.shields.io/badge/dependencies-none-34c77b?style=flat-square" />
   <img alt="license" src="https://img.shields.io/badge/license-MIT-f2a65a?style=flat-square" />
+  <a href="../../releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/SqzyProMax/DesktopPet?style=flat-square&color=4c7dff" /></a>
+  <a href="../../stargazers"><img alt="stars" src="https://img.shields.io/github/stars/SqzyProMax/DesktopPet?style=flat-square&color=f2a65a" /></a>
 </p>
 
 一只住在 Windows 桌面上的蓝发小女仆，也是你的**桌面效率助手**：透明无边框、始终置顶、可拖到任意位置。**点她一下**会弹出一个专业版效率面板——左侧导航栏 + 五个页面：概览、今日任务、专注提醒、每日一词、快捷工具。任务清单里每一条都能绑定动作并点「去做」直达（启动专注计时、打开微信、搜索资料、背单词……）；平时她只安静地呼吸、眨眼、视线跟着鼠标走。右键会挥手告别并缩小消失，全程不弹一个对话框。界面在 125% / 150% / 200% 等系统缩放下按物理像素原生渲染，文字清晰不糊。
