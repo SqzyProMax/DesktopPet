@@ -277,6 +277,19 @@ bool QuickPanel::create(HINSTANCE hInst, Win32LayeredWindow* host) {
 }
 
 void QuickPanel::loadAssets() {
+    // 侧栏品牌标：直接用资源里的应用图标（灯塔光锥，id=101），
+    // 与 exe / 托盘 / 桌面快捷方式的品牌形象统一
+    if (HICON ico = static_cast<HICON>(
+            LoadImageW(hInst_, MAKEINTRESOURCEW(101), IMAGE_ICON, 64, 64,
+                       LR_DEFAULTCOLOR))) {
+        std::unique_ptr<Gdiplus::Bitmap> brand(Gdiplus::Bitmap::FromHICON(ico));
+        DestroyIcon(ico);
+        if (brand && brand->GetLastStatus() == Gdiplus::Ok) {
+            avatar_.reset(brand.release());
+            return;
+        }
+    }
+    // 兜底：资源图标取不到时退回宠物头像裁剪
     const std::wstring path = exeDir() + L"assets\\pet.png";
     std::unique_ptr<Gdiplus::Bitmap> src(new Gdiplus::Bitmap(path.c_str()));
     if (!src || src->GetLastStatus() != Gdiplus::Ok) return;
