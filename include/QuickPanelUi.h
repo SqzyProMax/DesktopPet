@@ -85,9 +85,7 @@ enum PanelHitId {
     kPanelShot = 150,         // 快捷工具页：快捷截图
 
     kPanelGear = 91,          // 侧栏底部小齿轮：展开/收起插件开关弹层
-    kPanelClose = 90,         // 右上角「收起面板」按钮（只有它和退出程序能收起面板）
-    kPanelZoomOut = 92,       // 页头缩放：缩小面板
-    kPanelZoomIn = 93         // 页头缩放：放大面板
+    kPanelClose = 90          // 右上角「收起面板」按钮（只有它和退出程序能收起面板）
 };
 
 // 图标种类（面板自绘线性图标）
@@ -149,6 +147,9 @@ inline const PanelToolDef* panelTools(size_t& count) {
 // 渲染面板需要的一帧数据（纯数据，不依赖窗口）
 struct PanelModel {
     PanelView view = PanelView::Overview;
+    float userCardW = 560.0f;  // 用户拖拽出的卡片宽度（design 单位）
+    float userCardH = 480.0f;  // 用户拖拽出的卡片高度（design 单位，实际会取 max(内容最小高)）
+    int hoverEdge = 0;         // 鼠标悬停的边缘：位组合 1=左 2=右 4=上 8=下（0 = 不在边缘）
     int hoverId = kPanelNone;
     int pressId = kPanelNone;           // 正被按住的元素（按下态更强的高亮）
     float rippleX = 0.0f;               // 点击涟漪中心（设计坐标）
@@ -219,8 +220,11 @@ struct PanelHit {
 void renderQuickPanel(Gdiplus::Graphics& g, int& outWidth, int& outHeight,
                       const PanelModel& model, std::vector<PanelHit>& outHits);
 
-// 面板缩放（用户可调，叠加在系统 DPI 之上）：1.0 = 100%，范围 0.7 ~ 1.5，步进 10%
-float panelZoom();
-void setPanelZoom(float z);
+// 面板自由变换：用户拖拽卡片边缘/角落调整大小，内容布局随尺寸自适应
+// （宽卡显示更多信息、窄卡收成图标侧栏，高卡显示更多行，矮卡自动精简）
+// 尺寸为卡片 design 单位（不含四周阴影留白），由面板窗口持久化
+void setUserCardSize(float w, float h);
+float userCardW();
+float userCardH();
 
 }  // namespace pet

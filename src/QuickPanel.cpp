@@ -350,7 +350,7 @@ bool QuickPanel::create(HINSTANCE hInst, Win32LayeredWindow* host) {
     host_ = host;
     dataDir_ = localDataDir();
     loadPanelPos();
-    loadPanelZoom();
+    loadPanelSize();
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -503,6 +503,9 @@ void QuickPanel::pickWord() {
 void QuickPanel::buildModel(PanelModel& m) const {
     m = PanelModel{};
     m.view = view_;
+    m.userCardW = userCardW();   // 用户拖拽出的尺寸：布局随尺寸自由变换
+    m.userCardH = userCardH();
+    m.hoverEdge = hoverEdge_;    // 悬停边缘高亮提示
     m.hoverId = hoverId_;
     m.pressId = pressId_;
     m.avatar = avatar_.get();
@@ -649,8 +652,8 @@ void QuickPanel::paint() {
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
     const int margin = uiPx(8.0f);
 
-    // 同一位置切换页面高度时保持底边不动，看起来更稳
-    if (visible_ && height_ > 0 && height_ != h) {
+    // 同一位置切换页面高度时保持底边不动，看起来更稳（拖拽缩放时由拖拽逻辑定位）
+    if (visible_ && height_ > 0 && height_ != h && !resizing_) {
         targetPosY_ += height_ - h;
     }
     width_ = w;
@@ -672,9 +675,7 @@ void QuickPanel::paint() {
         if (t > 1.0f) t = 1.0f;
         const float e = 1.0f - std::pow(1.0f - t, 3.0f);
         alpha = static_cast<int>(std::lround(70.0f + 185.0f * e));
-        drawY = targetPosY_ + static_cast<int>(
-                                   std::lround((1.0f - e) * 9.0f * uiScale() *
-                                               panelZoom()));
+        drawY = targetPosY_ + static_cast<int>(std::lround((1.0f - e) * 9.0f * uiScale()));
     }
     posY_ = drawY;
 
@@ -717,21 +718,81 @@ void QuickPanel::savePanelPos() {
                   std::to_wstring(manualX_) + L"," + std::to_wstring(manualY_));
 }
 
-void QuickPanel::loadPanelZoom() {
-    const std::wstring text = trim(readTextFile(dataDir_ + L"\\panel_scale.txt"));
+void QuickPanel::loadPanelSize() {
+    // panel_size.txt: "宽,高"（卡片 design 单位）。旧的 panel_scale.txt（等比缩放/档位）不再读取
+    const std::wstring text = trim(readTextFile(dataDir_ + L"\\panel_size.txt"));
     if (text.empty()) return;
+    const size_t comma = text.find(L',');
+    if (comma == std::wstring::npos) return;
     try {
-        const float z = std::stof(text);
-        if (z >= 0.5f && z <= 2.0f) setPanelZoom(z);  // setPanelZoom 内部还会夹到 70%~150%
+        const float w = std::stof(text.substr(0, comma));
+        const float h = std::stof(text.substr(comma + 1));
+        setUserCardSize(w, h);  // 内部 clamp 到 400~900 × 340~1000
     } catch (...) {
     }
 }
 
-void QuickPanel::savePanelZoom() {
+void QuickPanel::savePanelSize() {
     if (dataDir_.empty()) return;
-    wchar_t buf[24]{};
-    std::swprintf(buf, 24, L"%.2f", panelZoom());
-    writeTextFile(dataDir_ + L"\\panel_scale.txt", buf);
+    wchar_t buf[48]{};
+    std::swprintf(buf, 48, L"%.0f,%.0f", userCardW(), userCardH());
+    writeTextFile(dataDir_ + L"\\panel_size.txt", buf);
+}
+
+// 卡片边缘判定：返回位组合（1左 2右 4上 8下）。边缘带为卡片边框内外共 ~5 物理像素
+int QuickPanel::edgeAt(int x, int y) const {
+    if (width_ <= 0 || height_ <= 0) return 0;
+    const float pad = 14.0f * uiScale();
+    constexpr float kTol = 5.0f;  // 边缘判定容差（物理像素）
+    const float L = pad, R = static_cast<float>(width_) - pad;
+    const float T = pad, B = static_cast<float>(height_) - pad;
+    if (x < L - kTol || x > R + kTol || y < T - kTol || y > B + kTol) return 0;
+    int e = 0;
+    if (x <= L + kTol) e |= 1;
+    if (x >= R - kTol) e |= 2;
+    if (y <= T + kTol) e |= 4;
+    if (y >= B - kTol) e |= 8;
+    return e;
+}
+
+// 拖拽中：按光标位移更新尺寸；左/上边缘同步移动窗口保持对边不动；角落保持高宽比
+void QuickPanel::applyResize(POINT cur) {
+    const float sc = uiScale();
+    const float dx = (static_cast<float>(cur.x) - static_cast<float>(resizeCursorStart_.x)) / sc;
+    const float dy = (static_cast<float>(cur.y) - static_cast<float>(resizeCursorStart_.y)) / sc;
+    float newW = resizeStartW_;
+    float newH = resizeStartH_;
+    const bool horizontal = (resizeEdges_ & 3) != 0;
+    const bool vertical = (resizeEdges_ & 12) != 0;
+    if (resizeEdges_ & 2) newW = resizeStartW_ + dx;
+    if (resizeEdges_ & 1) newW = resizeStartW_ - dx;
+    if (horizontal && vertical) {
+        // 角落：整体等比缩放
+        newH = newW * resizeRatio_;
+    } else {
+        if (resizeEdges_ & 8) newH = resizeStartH_ + dy;
+        if (resizeEdges_ & 4) newH = resizeStartH_ - dy;
+    }
+    // 不能拖出屏幕工作区
+    RECT wa{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    const float maxW = (static_cast<float>(wa.right - wa.left) - 2.0f * 14.0f * sc) / sc;
+    const float maxH = (static_cast<float>(wa.bottom - wa.top) - 2.0f * 14.0f * sc) / sc;
+    setUserCardSize(std::min(newW, maxW), std::min(newH, maxH));
+
+    int wx = resizeStartWinX_;
+    int wy = resizeStartWinY_;
+    if (resizeEdges_ & 1) {
+        wx = resizeStartWinX_ +
+             static_cast<int>(std::lround((resizeStartW_ - userCardW()) * sc));
+    }
+    if (resizeEdges_ & 4) {
+        wy = resizeStartWinY_ +
+             static_cast<int>(std::lround((resizeStartH_ - userCardH()) * sc));
+    }
+    posX_ = wx;
+    targetPosY_ = wy;
+    paint();  // paint 内部会把位置夹回工作区
 }
 
 void QuickPanel::showNear(int petX, int petY) {
@@ -788,7 +849,7 @@ void QuickPanel::showNear(int petX, int petY) {
 
     posX_ = x;
     targetPosY_ = y;
-    posY_ = y + static_cast<int>(std::lround(9.0f * uiScale() * panelZoom()));  // 入场从略低处滑上来
+    posY_ = y + static_cast<int>(std::lround(9.0f * uiScale()));  // 入场从略低处滑上来
     width_ = w;
     height_ = h;
 
@@ -1027,20 +1088,6 @@ void QuickPanel::launchTool(int index, bool& stayOpen) {
 void QuickPanel::handleClick(int id) {
     if (!host_ || id == kPanelNone) return;
 
-    // 页头缩放：[-] / [+] 步进 10%，70%~150%，状态存 panel_scale.txt
-    if (id == kPanelZoomOut || id == kPanelZoomIn) {
-        const float z0 = panelZoom();
-        setPanelZoom(z0 + (id == kPanelZoomIn ? 0.1f : -0.1f));
-        if (panelZoom() != z0) {
-            savePanelZoom();
-            const int cx = posX_ + width_ / 2;
-            paint();  // 重测新尺寸（paint 内部会把位置夹回工作区、底边锚定）
-            posX_ = cx - width_ / 2;
-            paint();  // 水平中心锚定后再夹一次
-        }
-        return;
-    }
-
     // 侧栏小齿轮：展开 / 收起插件开关弹层
     if (id == kPanelGear) {
         drawerOpen_ = !drawerOpen_;
@@ -1095,8 +1142,8 @@ void QuickPanel::handleClick(int id) {
         return;
     }
 
-    // 任务：打勾 / 取消
-    if (id >= kPanelTaskCheckBase && id < kPanelTaskCheckBase + 8) {
+    // 任务：打勾 / 取消（id 区间 20..29，行数上限由绘制侧保证 ≤ 8）
+    if (id >= kPanelTaskCheckBase && id < kPanelTaskGoBase) {
         const size_t idx = static_cast<size_t>(id - kPanelTaskCheckBase);
         if (idx >= tasks_.size()) return;
         if (idx >= taskDone_.size()) taskDone_.resize(tasks_.size(), false);
@@ -1119,8 +1166,8 @@ void QuickPanel::handleClick(int id) {
         return;
     }
 
-    // 任务：去做（执行对应动作）
-    if (id >= kPanelTaskGoBase && id < kPanelTaskGoBase + 8) {
+    // 任务：去做（执行对应动作，id 区间 30..37）
+    if (id >= kPanelTaskGoBase && id < kPanelEditTasks) {
         const size_t idx = static_cast<size_t>(id - kPanelTaskGoBase);
         if (idx >= tasks_.size()) return;
         if (idx >= taskAction_.size()) taskAction_.resize(tasks_.size(), kTaskActionNone);
@@ -1277,6 +1324,21 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 ++tickCount_;
                 const uint64_t now = GetTickCount64();
 
+                // 边缘拖拽缩放：光标移动 → 实时更新尺寸与位置；松开 → 保存新尺寸
+                if (resizing_) {
+                    if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) {
+                        POINT cur{};
+                        GetCursorPos(&cur);
+                        applyResize(cur);
+                        return 0;
+                    }
+                    resizing_ = false;
+                    hoverEdge_ = 0;
+                    savePanelSize();
+                    paint();
+                    return 0;
+                }
+
                 // 拖动换位：按住面板空白处拖动，面板跟着光标走（不抢焦点，用全局光标位置）
                 if (draggingPanel_) {
                     if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) {
@@ -1328,6 +1390,14 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MOUSEMOVE: {
             const int x = static_cast<short>(LOWORD(lp));
             const int y = static_cast<short>(HIWORD(lp));
+
+            // 边缘悬停：更新高亮提示与调整光标（拖拽中保持拖拽边高亮）
+            const int e = resizing_ ? resizeEdges_ : edgeAt(x, y);
+            if (e != hoverEdge_) {
+                hoverEdge_ = e;
+                paint();
+            }
+
             int hover = kPanelNone;
             for (const PanelHit& h : hits_) {
                 if (h.contains(static_cast<float>(x), static_cast<float>(y))) {
@@ -1352,7 +1422,8 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_MOUSELEAVE:
             trackingMouse_ = false;
-            if (hoverId_ != kPanelNone) {
+            if (!resizing_ && hoverEdge_ != 0) hoverEdge_ = 0;
+            if (hoverId_ != kPanelNone || (!resizing_ && hoverEdge_ == 0)) {
                 hoverId_ = kPanelNone;
                 paint();
             }
@@ -1360,9 +1431,27 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_SETCURSOR:
             if (LOWORD(lp) == HTCLIENT) {
-                // 悬停在可点元素上是手型，空白处是"可拖动"光标
-                SetCursor(LoadCursor(nullptr,
-                                     hoverId_ != kPanelNone ? IDC_HAND : IDC_SIZEALL));
+                // 优先级：边缘调整光标 > 可点元素手型 > 空白处"可拖动"光标
+                HCURSOR cur = nullptr;
+                const int e = resizing_ ? resizeEdges_ : hoverEdge_;
+                if (e != 0) {
+                    const bool lr = (e & 3) != 0;
+                    const bool tb = (e & 12) != 0;
+                    if (lr && tb) {
+                        // 角落：左上/右下用 ↖↘，右上/左下用 ↗↙
+                        const bool nwse = e == (1 | 4) || e == (2 | 8);
+                        cur = LoadCursor(nullptr, nwse ? IDC_SIZENWSE : IDC_SIZENESW);
+                    } else if (lr) {
+                        cur = LoadCursor(nullptr, IDC_SIZEWE);
+                    } else if (tb) {
+                        cur = LoadCursor(nullptr, IDC_SIZENS);
+                    }
+                }
+                if (cur == nullptr) {
+                    cur = LoadCursor(nullptr,
+                                     hoverId_ != kPanelNone ? IDC_HAND : IDC_SIZEALL);
+                }
+                SetCursor(cur);
                 return TRUE;
             }
             break;
@@ -1381,6 +1470,25 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 pressId_ = hit;
                 paint();  // 按下态：元素高亮加深
             } else {
+                // 贴边缘按下：开始拖拽缩放（四边改宽窄高矮，角落整体等比缩放）
+                const int e = edgeAt(x, y);
+                if (e != 0) {
+                    resizing_ = true;
+                    resizeEdges_ = e;
+                    hoverEdge_ = e;
+                    GetCursorPos(&resizeCursorStart_);
+                    resizeStartW_ = userCardW();
+                    resizeStartH_ = userCardH();
+                    resizeStartWinX_ = posX_;
+                    resizeStartWinY_ = targetPosY_;
+                    resizeRatio_ =
+                        resizeStartH_ / std::max(1.0f, resizeStartW_);
+                    openAnimating_ = false;
+                    rippleActive_ = false;
+                    pressId_ = kPanelNone;
+                    paint();
+                    return 0;
+                }
                 if (drawerOpen_) {  // 弹层开着时点空白 = 收起弹层
                     drawerOpen_ = false;
                     pressId_ = kPanelNone;
@@ -1399,6 +1507,14 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
 
         case WM_LBUTTONUP: {
+            if (resizing_) {
+                // 拖拽缩放收尾：记住新尺寸
+                resizing_ = false;
+                hoverEdge_ = 0;
+                savePanelSize();
+                paint();
+                return 0;
+            }
             if (draggingPanel_) {
                 draggingPanel_ = false;
                 if (dragMoved_) {
@@ -1423,7 +1539,7 @@ LRESULT QuickPanel::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             pressId_ = kPanelNone;
             if (hit != kPanelNone) {
                 // 在点击处画一圈淡淡的涟漪，随后执行动作
-                const float sc = uiScale() * panelZoom();
+                const float sc = uiScale();
                 rippleX_ = static_cast<float>(x) / sc;
                 rippleY_ = static_cast<float>(y) / sc;
                 rippleStartMs_ = GetTickCount64();

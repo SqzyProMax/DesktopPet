@@ -67,8 +67,10 @@ private:
     void copyWordToClipboard();
     void loadPanelPos();
     void savePanelPos();
-    void loadPanelZoom();
-    void savePanelZoom();
+    void loadPanelSize();
+    void savePanelSize();
+    int edgeAt(int x, int y) const;   // 物理客户区坐标 → 卡片边缘位组合（1左 2右 4上 8下）
+    void applyResize(POINT cur);      // 拖拽中：按光标位置更新面板尺寸与位置
 
     HINSTANCE hInst_ = nullptr;
     Win32LayeredWindow* host_ = nullptr;
@@ -117,6 +119,17 @@ private:
     bool manualPos_ = false;        // 用户手动摆过位置
     int manualX_ = 0;
     int manualY_ = 0;
+
+    // 边缘拖拽自由缩放：贴边缘出现调整光标，拖左右/上下改宽窄高矮，拖角落整体等比缩放
+    int hoverEdge_ = 0;             // 悬停边缘（位组合 1左 2右 4上 8下，0 = 不在边缘）
+    bool resizing_ = false;
+    int resizeEdges_ = 0;           // 本轮拖拽作用的边缘组合
+    POINT resizeCursorStart_{0, 0};
+    float resizeStartW_ = 0.0f;     // 起始卡片尺寸（design 单位）
+    float resizeStartH_ = 0.0f;
+    int resizeStartWinX_ = 0;       // 起始窗口位置（物理像素，左/上缘拖拽时补偿用）
+    int resizeStartWinY_ = 0;
+    float resizeRatio_ = 1.0f;      // 角落等比缩放的高宽比
 
     std::vector<std::wstring> tasks_;
     std::vector<bool> taskDone_;
