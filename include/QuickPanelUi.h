@@ -201,7 +201,6 @@ struct PanelModel {
         size_t pluginIndex = 0;   // 在 PluginHost 里的真实索引
     };
     std::vector<PluginRow> plugins;
-    std::wstring versionLine = L"v3.3 · 精简版";
 };
 
 struct PanelHit {
@@ -219,6 +218,9 @@ struct PanelHit {
 // 绘制整个面板到 g；返回面板窗口尺寸（含四周阴影留白），并填充可点击区域（窗口坐标）
 void renderQuickPanel(Gdiplus::Graphics& g, int& outWidth, int& outHeight,
                       const PanelModel& model, std::vector<PanelHit>& outHits);
+
+// 释放面板字体缓存（其中的 Gdiplus::Font 必须在 GdiplusShutdown 之前析构）
+void clearUiFontCache();
 
 // 面板自由变换：用户拖拽卡片边缘/角落调整大小，内容布局随尺寸自适应
 // （宽卡显示更多信息、窄卡收成图标侧栏，高卡显示更多行，矮卡自动精简）

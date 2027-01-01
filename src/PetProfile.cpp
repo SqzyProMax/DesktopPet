@@ -5,7 +5,6 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <cstdlib>
 #include <map>
 
 namespace pet {

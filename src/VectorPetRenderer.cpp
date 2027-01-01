@@ -5,8 +5,8 @@
 #include "PetEffects.h"
 
 #include <algorithm>
-#include <cmath>
 #include <memory>
+#include <utility>
 
 namespace pet {
 namespace {

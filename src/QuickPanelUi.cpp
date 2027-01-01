@@ -118,16 +118,22 @@ const wchar_t* uiFamily() {
 
 // 字体缓存：Gdiplus::Font 构造要做字体匹配（较贵），一帧要画几百段文字，
 // 全部按「字号 × 粗细」缓存起来，渲染热路径省掉这一大截
+struct FontKey {
+    int size;  // 0.25px 精度
+    bool bold;
+    bool operator<(const FontKey& o) const {
+        return size != o.size ? size < o.size : (!bold && o.bold);
+    }
+};
+
+std::map<FontKey, std::unique_ptr<Gdiplus::Font>>& fontCache() {
+    static std::map<FontKey, std::unique_ptr<Gdiplus::Font>> cache;
+    return cache;
+}
+
 const Gdiplus::Font* cachedFont(float size, bool bold) {
-    struct Key {
-        int size;  // 0.25px 精度
-        bool bold;
-        bool operator<(const Key& o) const {
-            return size != o.size ? size < o.size : (!bold && o.bold);
-        }
-    };
-    static std::map<Key, std::unique_ptr<Gdiplus::Font>> cache;
-    const Key key{static_cast<int>(std::lround(size * 4.0f)), bold};
+    auto& cache = fontCache();
+    const FontKey key{static_cast<int>(std::lround(size * 4.0f)), bold};
     auto it = cache.find(key);
     if (it == cache.end()) {
         it = cache
@@ -1603,6 +1609,10 @@ void drawRipple(Gdiplus::Graphics& g, const Gdiplus::GraphicsPath& clipPath, flo
 }
 
 }  // namespace
+
+// 静态缓存若留到进程退出时才析构，会在 GdiplusShutdown 之后调用 GDI+，
+// 导致退出时访问冲突（0xc0000005）；由 GdiplusLifetime 在关闭前显式清理。
+void clearUiFontCache() { fontCache().clear(); }
 
 // ---- 公开 API：用户拖拽出的卡片尺寸（design 单位） ----
 void setUserCardSize(float w, float h) {

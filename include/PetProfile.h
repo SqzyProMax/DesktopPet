@@ -21,7 +21,6 @@ public:
 
     // ---- C1 相伴天数 ----
     int daysTogether() const;                 // 相遇第 N 天（首次运行当天 = 1）
-    const std::wstring& firstMetYmd() const;  // YYYYMMDD
 
     // ---- C4 记得你 ----
     const std::wstring& userName() const;  // 可能为空（未设置）

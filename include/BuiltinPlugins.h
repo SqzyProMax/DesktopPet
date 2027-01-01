@@ -48,7 +48,6 @@ public:
     int icon() const override { return kIconCopy; }
     bool enabled() const override { return enabled_; }
     void setEnabled(bool on) override { enabled_ = on; }
-    bool wantsClipboard() const override { return true; }
     bool onMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, PluginHost& host) override;
 
 private:
@@ -119,7 +118,7 @@ public:
 private:
     bool enabled_ = false;
     uint32_t sampleAcc_ = 0;
-    ULONGLONG lastIdle_ = 0, lastBusy_ = 0, lastTotal_ = 0;
+    ULONGLONG lastBusy_ = 0, lastTotal_ = 0;
     int cpuPercent_ = 0;
     int memPercent_ = 0;
 };

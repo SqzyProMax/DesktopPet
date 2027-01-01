@@ -55,7 +55,6 @@ private:
     static bool getFileTime(const std::wstring& path, FILETIME& out);
     static void buildTransform(const PetFrame& frame, int imgW, int imgH,
                                Gdiplus::Matrix& out);
-    static void drawFallback(Gdiplus::Graphics& g, const PetFrame& frame);
 
     // D3 表情帧：assets/faces/{sleepy,happy,angry,eat,shy}.png 存在时整张替换立绘
     // （用户给同一角色画不同表情的立绘包），惰性加载并缓存；没有对应图返回 nullptr

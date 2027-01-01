@@ -12,7 +12,6 @@
 #include <shlobj.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -125,6 +124,7 @@ GdiplusLifetime::GdiplusLifetime() {
 }
 
 GdiplusLifetime::~GdiplusLifetime() {
+    clearUiFontCache();  // 字体缓存里的 Gdiplus::Font 必须在 GDI+ 关闭前释放
     if (token_ != 0) {
         Gdiplus::GdiplusShutdown(token_);
         token_ = 0;

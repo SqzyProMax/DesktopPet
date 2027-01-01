@@ -11,12 +11,11 @@
 #include "Win32LayeredWindow.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <ctime>
 #include <cwchar>
 #include <thread>
+#include <utility>
 
 namespace pet {
 namespace {

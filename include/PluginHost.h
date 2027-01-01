@@ -46,7 +46,6 @@ public:
     }
     // 面板重绘前把插件数据写进 PanelModel（倒计时 / 打卡 / 监控 / 聊天记录等）
     virtual void onFillModel(PanelModel& m) { (void)m; }
-    virtual bool wantsClipboard() const { return false; }
 };
 
 // ---------------------------------------------------------------------------

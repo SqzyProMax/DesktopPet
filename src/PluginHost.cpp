@@ -6,9 +6,6 @@
 
 #include <shlobj.h>
 
-#include <cstdio>
-#include <utility>
-
 namespace pet {
 namespace {
 
