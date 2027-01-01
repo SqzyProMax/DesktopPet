@@ -49,6 +49,10 @@ foreach ($extra in @('README.md', 'LICENSE')) {
     $p = Join-Path $ProjectRoot $extra
     if (Test-Path $p) { Copy-Item $p $InstallDir -Force }
 }
+# 独立 .ico（不依赖 exe 图标缓存，换图标后快捷方式能立刻刷新）
+$icoSrc = Join-Path $ProjectRoot 'resources\app.ico'
+$icoDst = Join-Path $InstallDir 'DesktopPet.ico'
+if (Test-Path $icoSrc) { Copy-Item $icoSrc $icoDst -Force }
 
 $exeDst = Join-Path $InstallDir 'DesktopPet.exe'
 Write-Host '2/3 创建桌面快捷方式...'
@@ -56,7 +60,7 @@ $shell = New-Object -ComObject WScript.Shell
 $sc = $shell.CreateShortcut($ShortcutPath)
 $sc.TargetPath = $exeDst
 $sc.WorkingDirectory = $InstallDir
-$sc.IconLocation = "$exeDst,0"
+if (Test-Path $icoDst) { $sc.IconLocation = $icoDst } else { $sc.IconLocation = "$exeDst,0" }
 $sc.Description = '蓝发小女仆桌面宠物'
 $sc.Save()
 Write-Host "    快捷方式已创建：$ShortcutPath"
