@@ -15,6 +15,8 @@ set(PET_SOURCES
     src/QuickPanel.cpp
     src/PluginHost.cpp
     src/Plugins.cpp
+    src/PetProfile.cpp
+    src/InputBox.cpp
 )
 
 # MSVC 下把应用图标资源一起编进 exe（MinGW 见 README 的 windres 说明）

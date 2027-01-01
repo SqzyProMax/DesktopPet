@@ -227,6 +227,8 @@ cl /std:c++17 /EHsc /O2 /utf-8 ^
    src\main.cpp src\UiScale.cpp src\DesktopPet.cpp src\Win32LayeredWindow.cpp ^
    src\VectorPetRenderer.cpp src\ImagePetRenderer.cpp ^
    src\QuickPanelUi.cpp src\QuickPanel.cpp ^
+   src\PetProfile.cpp src\InputBox.cpp ^
+   src\PluginHost.cpp src\Plugins.cpp ^
    build\DesktopPet.res ^
    /Fe:DesktopPet.exe ^
    /link /SUBSYSTEM:WINDOWS gdiplus.lib user32.lib gdi32.lib shell32.lib advapi32.lib
@@ -242,6 +244,8 @@ g++ -std=c++17 -O2 -mwindows -Iinclude \
     src/main.cpp src/UiScale.cpp src/DesktopPet.cpp src/Win32LayeredWindow.cpp \
     src/VectorPetRenderer.cpp src/ImagePetRenderer.cpp \
     src/QuickPanelUi.cpp src/QuickPanel.cpp \
+    src/PetProfile.cpp src/InputBox.cpp \
+    src/PluginHost.cpp src/Plugins.cpp \
     build/DesktopPet.res.o \
     -o DesktopPet.exe -lgdiplus -luser32 -lgdi32 -lshell32 -ladvapi32
 ```
