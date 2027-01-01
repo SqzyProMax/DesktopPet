@@ -440,7 +440,7 @@ void Win32LayeredWindow::showTrayMenu() {
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuShot, L"快捷截图");
-    AppendMenuW(menu, MF_STRING, kMenuSettings, L"插件与设置");
+    AppendMenuW(menu, MF_STRING, kMenuSettings, L"插件开关");
     AppendMenuW(menu, MF_STRING, kMenuHome, L"回到右下角");
     AppendMenuW(menu, MF_STRING, kMenuExit, L"挥手告别并退出");
 
@@ -520,7 +520,7 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
             break;
 
         case kMenuSettings:
-            if (panel_) panel_->showSettings();
+            if (panel_) panel_->showPluginDrawer();
             break;
 
         case kMenuExit:

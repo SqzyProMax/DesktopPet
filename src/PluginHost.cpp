@@ -116,6 +116,10 @@ void PluginHost::init(Win32LayeredWindow* window, DesktopPet* pet,
     registerBuiltins();   // src/Plugins.cpp
     loadDllPlugins();     // plugins/*.dll
     loadState();          // plugins_state.txt
+    // 固化功能（倒计时 / 习惯打卡）始终启用，不进开关列表
+    for (const auto& p : plugins_) {
+        if (!p->toggleable()) p->setEnabled(true);
+    }
 
     for (const auto& p : plugins_) {
         if (p->enabled()) p->onEnable(*this);
@@ -206,8 +210,9 @@ void PluginHost::loadState() {
         if (eq == std::string::npos) continue;
         const std::string idStr = line.substr(0, eq);
         const int val = line[eq + 1] == '1' ? 1 : 0;
-        // 插件 id 都是 ASCII，直接逐字节比较
+        // 插件 id 都是 ASCII，直接逐字节比较（固化功能不参与开关）
         for (const auto& p : plugins_) {
+            if (!p->toggleable()) continue;
             const wchar_t* pid = p->id();
             bool match = pid != nullptr;
             for (size_t i = 0; match && i < idStr.size(); ++i) {
@@ -225,6 +230,7 @@ void PluginHost::loadState() {
 void PluginHost::saveState() {
     std::string out;
     for (const auto& p : plugins_) {
+        if (!p->toggleable()) continue;  // 只持久化有开关的插件
         const wchar_t* pid = p->id();
         if (pid == nullptr) continue;
         for (int i = 0; pid[i] != L'\0'; ++i) out.push_back(static_cast<char>(pid[i]));

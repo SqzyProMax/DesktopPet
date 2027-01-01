@@ -33,6 +33,7 @@ public:
     virtual int icon() const = 0;             // PanelIcon 枚举值
     virtual bool enabled() const = 0;
     virtual bool isBuiltin() const { return true; }  // false = 第三方 DLL 插件
+    virtual bool toggleable() const { return true; }  // false = 固化功能，始终启用、不出现在开关列表
     virtual void setEnabled(bool on) = 0;     // 内部会回调 onEnable/onDisable
 
     virtual void onEnable(PluginHost& host) { (void)host; }

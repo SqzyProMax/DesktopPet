@@ -33,8 +33,8 @@ public:
     void hide();
     bool visible() const { return visible_; }
     void refresh();
-    // 托盘菜单直达：没打开就先打开，再切到「插件与设置」页
-    void showSettings();
+    // 托盘菜单直达：没打开就先打开面板，并展开插件开关弹层
+    void showPluginDrawer();
     // 截图短暂隐藏后原样恢复（不重置位置和页面）
     void showNearRestore();
 
@@ -67,12 +67,6 @@ private:
     void copyWordToClipboard();
     void loadPanelPos();
     void savePanelPos();
-
-    // AI 聊天 / AI 配置的小型输入窗（真实 Edit 控件，可激活接收键盘输入）
-    void openInputDialog(bool aiMode);
-    void closeInputDialog();
-    static LRESULT CALLBACK inputBoxProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-    void sendChatPhrase(int index);
 
     HINSTANCE hInst_ = nullptr;
     Win32LayeredWindow* host_ = nullptr;
@@ -129,9 +123,7 @@ private:
     size_t wordIndex_ = 0;
     std::wstring dataDir_;
 
-    // 输入小窗状态
-    HWND dlgHwnd_ = nullptr;
-    bool dlgAiMode_ = false;
+    bool drawerOpen_ = false;  // 侧栏小齿轮展开的插件开关弹层
 };
 
 }  // namespace pet

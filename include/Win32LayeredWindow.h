@@ -127,7 +127,7 @@ private:
     static constexpr UINT kMenuSit = 1006;
     static constexpr UINT kMenuFocus = 1007;
     static constexpr UINT kMenuShot = 1008;      // 快捷截图
-    static constexpr UINT kMenuSettings = 1009;  // 插件与设置（打开面板 Settings 页）
+    static constexpr UINT kMenuSettings = 1009;  // 插件开关（打开面板并展开弹层）
 };
 
 }  // namespace pet

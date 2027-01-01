@@ -1,7 +1,6 @@
 // ---------------------------------------------------------------------------
-// 内置插件实现：键盘反应 / 自由走动 / 剪贴板感知 / AI 聊天 / 节日倒计时 /
-//               习惯打卡 / 系统监控
-// 每个插件都是独立的 IPetPlugin 子类，可在设置页里单独启停。
+// 内置插件实现：键盘反应 / 剪贴板翻译 / 节日倒计时 / 习惯打卡 / 系统监控
+// 前三个可开关的插件在小弹层里自由启停；倒计时与打卡是固化内容，始终启用。
 // ---------------------------------------------------------------------------
 
 #include "BuiltinPlugins.h"
@@ -57,158 +56,14 @@ std::wstring fromUtf8(const std::string& b) {
 }
 
 // ---------------------------------------------------------------------------
-// AI 配置（ai_config.txt：url= / key= / model= 三行）
+// 免费在线翻译（MyMemory，无需 API Key）：同步 GET，只在后台线程里调用
 // ---------------------------------------------------------------------------
-struct AiConfig {
-    std::wstring url = L"https://open.bigmodel.cn/api/paas/v4/chat/completions";
-    std::wstring key;
-    std::wstring model = L"glm-4-flash";
-};
-
-std::wstring aiValueOf(const std::wstring& text, const wchar_t* field) {
-    const std::wstring prefix = std::wstring(field) + L"=";
-    size_t pos = text.find(prefix);
-    while (pos != std::wstring::npos) {
-        if (pos == 0 || text[pos - 1] == L'\n' || text[pos - 1] == L'\r') {
-            size_t end = text.find(L'\n', pos);
-            if (end == std::wstring::npos) end = text.size();
-            std::wstring val = text.substr(pos + prefix.size(), end - pos - prefix.size());
-            while (!val.empty() &&
-                   (val.back() == L'\r' || val.back() == L' ')) val.pop_back();
-            size_t a = 0;
-            while (a < val.size() && val[a] == L' ') ++a;
-            return val.substr(a);
-        }
-        pos = text.find(prefix, pos + prefix.size());
-    }
-    return L"";
-}
-
-AiConfig readAiConfig(const std::wstring& dataDir) {
-    AiConfig cfg;
-    const std::wstring path = dataDir + L"\\ai_config.txt";
-    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return cfg;
-    std::string bytes;
-    char buf[1024];
-    DWORD got = 0;
-    while (ReadFile(h, buf, sizeof(buf), &got, nullptr) && got > 0) {
-        bytes.append(buf, got);
-    }
-    CloseHandle(h);
-    const std::wstring text = fromUtf8(bytes);
-    const std::wstring url = aiValueOf(text, L"url");
-    const std::wstring key = aiValueOf(text, L"key");
-    const std::wstring model = aiValueOf(text, L"model");
-    if (!url.empty()) cfg.url = url;
-    if (!key.empty()) cfg.key = key;
-    if (!model.empty()) cfg.model = model;
-    return cfg;
-}
-
-// ---------------------------------------------------------------------------
-// JSON：请求体构造与回复解析（只覆盖 OpenAI 兼容 /chat/completions 的用法）
-// ---------------------------------------------------------------------------
-std::string jsonEscapeToUtf8(const std::wstring& s) {
-    const std::string utf8 = toUtf8(s);
-    std::string out;
-    out.reserve(utf8.size() + 16);
-    for (const char c : utf8) {
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default: out += c; break;
-        }
-    }
-    return out;
-}
-
-// 从回复 body 中提取 message.content（手动扫描，兼容 \" \n \uXXXX 等转义）
-std::wstring jsonExtractContent(const std::string& body) {
-    const std::string key = "\"content\"";
-    size_t pos = body.find(key);
-    while (pos != std::string::npos) {
-        // 排除 "reasoning_content" 这类把 "content" 当子串的键：
-        // 键名前一个非空白字符必须是 { 或 ,
-        size_t back = pos;
-        while (back > 0 && (body[back - 1] == ' ' || body[back - 1] == '\t')) --back;
-        if (back == 0 || body[back - 1] == '{' || body[back - 1] == ',') {
-            size_t p = pos + key.size();
-            while (p < body.size() && (body[p] == ' ' || body[p] == ':')) ++p;
-            if (p < body.size() && body[p] == '"') {
-                ++p;
-                std::string bytes;
-                while (p < body.size()) {
-                    const char c = body[p];
-                    if (c == '"') break;
-                    if (c == '\\' && p + 1 < body.size()) {
-                        const char e = body[p + 1];
-                        if (e == 'u' && p + 6 <= body.size()) {
-                            const char* hex = body.c_str() + p + 2;
-                            const wchar_t wc = static_cast<wchar_t>(
-                                std::wcstoul(std::wstring(hex, hex + 4).c_str(),
-                                             nullptr, 16));
-                            bytes += toUtf8(std::wstring(1, wc));
-                            p += 6;
-                            continue;
-                        }
-                        switch (e) {
-                            case '"': bytes += '"'; break;
-                            case '\\': bytes += '\\'; break;
-                            case '/': bytes += '/'; break;
-                            case 'n': bytes += '\n'; break;
-                            case 'r': bytes += '\r'; break;
-                            case 't': bytes += '\t'; break;
-                            case 'b': bytes += '\b'; break;
-                            case 'f': bytes += '\f'; break;
-                            default: bytes += e; break;
-                        }
-                        p += 2;
-                        continue;
-                    }
-                    bytes += c;
-                    ++p;
-                }
-                return fromUtf8(bytes);
-            }
-        }
-        pos = body.find(key, pos + key.size());
-    }
-    return L"";
-}
-
-std::string buildChatBody(
-    const AiConfig& cfg,
-    const std::vector<std::pair<std::wstring, std::wstring>>& msgs) {
-    std::string body = "{\"model\":\"" + jsonEscapeToUtf8(cfg.model) +
-                       "\",\"messages\":[";
-    bool first = true;
-    for (const auto& m : msgs) {
-        if (!first) body += ",";
-        first = false;
-        body += "{\"role\":\"" + jsonEscapeToUtf8(m.first) + "\",\"content\":\"" +
-                jsonEscapeToUtf8(m.second) + "\"}";
-    }
-    body += "]}";
-    return body;
-}
-
-// ---------------------------------------------------------------------------
-// WinHTTP 同步 POST（只在后台线程里调用）
-// ---------------------------------------------------------------------------
-std::string aiHttpPostSync(const AiConfig& cfg, const std::string& bodyUtf8, bool& ok) {
+std::string httpGetSync(const std::wstring& url, bool& ok) {
     ok = false;
     std::string resp;
-
-    const std::wstring& url = cfg.url;
     bool https = true;
     const wchar_t* rest = nullptr;
     if (url.rfind(L"https://", 0) == 0) {
-        https = true;
         rest = url.c_str() + 8;
     } else if (url.rfind(L"http://", 0) == 0) {
         https = false;
@@ -231,8 +86,7 @@ std::string aiHttpPostSync(const AiConfig& cfg, const std::string& bodyUtf8, boo
         if (colon != nullptr) host.resize(static_cast<size_t>(colon - host.c_str()));
     }
 
-    HINTERNET session = WinHttpOpen(L"DesktopPet/3.2",
-                                    WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    HINTERNET session = WinHttpOpen(L"DesktopPet/3.3", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (session == nullptr) return resp;
     HINTERNET connect = WinHttpConnect(session, host.c_str(),
@@ -240,18 +94,13 @@ std::string aiHttpPostSync(const AiConfig& cfg, const std::string& bodyUtf8, boo
                                              : INTERNET_DEFAULT_HTTP_PORT, 0);
     HINTERNET request = nullptr;
     if (connect != nullptr) {
-        request = WinHttpOpenRequest(connect, L"POST", path.c_str(), nullptr,
+        request = WinHttpOpenRequest(connect, L"GET", path.c_str(), nullptr,
                                      WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                      https ? WINHTTP_FLAG_SECURE : 0);
     }
     if (request != nullptr) {
-        WinHttpSetTimeouts(request, 15000, 15000, 15000, 45000);
-        const std::wstring headers =
-            L"Content-Type: application/json\r\nAuthorization: Bearer " + cfg.key + L"\r\n";
-        if (WinHttpSendRequest(request, headers.c_str(), static_cast<DWORD>(-1L),
-                               const_cast<char*>(bodyUtf8.data()),
-                               static_cast<DWORD>(bodyUtf8.size()),
-                               static_cast<DWORD>(bodyUtf8.size()), 0) &&
+        WinHttpSetTimeouts(request, 8000, 8000, 8000, 15000);
+        if (WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) &&
             WinHttpReceiveResponse(request, nullptr)) {
             DWORD status = 0, size = sizeof(status);
             if (WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE |
@@ -274,30 +123,98 @@ std::string aiHttpPostSync(const AiConfig& cfg, const std::string& bodyUtf8, boo
     return resp;
 }
 
-struct AiTask {
+// URL 查询串百分号编码（UTF-8 字节）
+std::string urlEncodeUtf8(const std::wstring& s) {
+    const std::string utf8 = toUtf8(s);
+    static const char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(utf8.size() * 3);
+    for (const unsigned char c : utf8) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~') {
+            out += static_cast<char>(c);
+        } else {
+            out += '%';
+            out += kHex[c >> 4];
+            out += kHex[c & 0x0F];
+        }
+    }
+    return out;
+}
+
+// 从 JSON 回复里提取某个字符串字段（兼容 \" \n \uXXXX 转义）
+std::wstring jsonExtractField(const std::string& body, const char* key) {
+    const std::string quoted = "\"" + std::string(key) + "\"";
+    size_t pos = body.find(quoted);
+    if (pos == std::string::npos) return L"";
+    size_t p = pos + quoted.size();
+    while (p < body.size() && (body[p] == ' ' || body[p] == ':')) ++p;
+    if (p >= body.size() || body[p] != '"') return L"";
+    ++p;
+    std::string bytes;
+    while (p < body.size()) {
+        const char c = body[p];
+        if (c == '"') break;
+        if (c == '\\' && p + 1 < body.size()) {
+            const char e = body[p + 1];
+            if (e == 'u' && p + 6 <= body.size()) {
+                const char* hex = body.c_str() + p + 2;
+                const unsigned cp = static_cast<unsigned>(
+                    std::wcstoul(std::wstring(hex, hex + 4).c_str(), nullptr, 16));
+                if (cp < 0x80) {
+                    bytes += static_cast<char>(cp);
+                } else if (cp < 0x800) {
+                    bytes += static_cast<char>(0xC0 | (cp >> 6));
+                    bytes += static_cast<char>(0x80 | (cp & 0x3F));
+                } else {
+                    bytes += static_cast<char>(0xE0 | (cp >> 12));
+                    bytes += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+                    bytes += static_cast<char>(0x80 | (cp & 0x3F));
+                }
+                p += 6;
+                continue;
+            }
+            switch (e) {
+                case 'n': bytes += '\n'; break;
+                case 't': bytes += '\t'; break;
+                case 'r': bytes += '\r'; break;
+                default: bytes += e; break;
+            }
+            p += 2;
+            continue;
+        }
+        bytes += c;
+        ++p;
+    }
+    return fromUtf8(bytes);
+}
+
+struct TranslateTask {
     HWND hwnd = nullptr;
-    UINT tag = 0;  // 0 = 聊天，1 = 剪贴板翻译
-    AiConfig cfg;
-    std::string body;
+    std::wstring text;
 };
 
-void launchAiTask(AiTask* t) {
+void launchTranslateTask(TranslateTask* t) {
     std::thread([t]() {
+        const std::wstring url =
+            L"https://api.mymemory.translated.net/get?q=" +
+            fromUtf8(urlEncodeUtf8(t->text)) + L"&langpair=en%7Czh-CN";
         bool ok = false;
-        const std::string resp = aiHttpPostSync(t->cfg, t->body, ok);
+        const std::string resp = httpGetSync(url, ok);
         std::wstring out;
-        if (ok) out = jsonExtractContent(resp);
+        if (ok) out = jsonExtractField(resp, "translatedText");
+        // MyMemory 超额度/超长时会在译文里返回警告文案，直接当失败
+        if (out.find(L"MYMEMORY WARNING") != std::wstring::npos ||
+            out.find(L"QUERY LENGTH LIMIT") != std::wstring::npos) {
+            out.clear();
+        }
         if (out.empty()) out = L"__FAIL__";
         // 结果用堆对象 PostMessage 传回主线程；接收方负责 delete
-        PostMessageW(t->hwnd, Win32LayeredWindow::aiDoneMsg(), t->tag,
+        PostMessageW(t->hwnd, Win32LayeredWindow::aiDoneMsg(), 1,
                      reinterpret_cast<LPARAM>(new std::wstring(std::move(out))));
         delete t;
     }).detach();
 }
-
-const wchar_t* kAiSystemPrompt =
-    L"你是住在用户桌面上的宠物小助手。说话简短、可爱、自然，每次回复不超过 60 字，"
-    L"用中文，不要使用 markdown 格式。";
 
 std::wstring clampText(const std::wstring& s, size_t maxLen) {
     if (s.size() <= maxLen) return s;
@@ -408,72 +325,17 @@ void TypingEchoPlugin::onTick(uint32_t, PluginHost& host) {
 }
 
 // ===========================================================================
-// 2. 自由走动
-// ===========================================================================
-void WanderPlugin::onTick(uint32_t dtMs, PluginHost& host) {
-    if (host.pet() == nullptr || host.window() == nullptr) return;
-    if (host.pet()->state() != PetState::Idle) return;
-
-    Win32LayeredWindow* win = host.window();
-    DesktopPet* pet = host.pet();
-
-    switch (phase_) {
-        case Phase::Rest: {
-            if (phaseMs_ >= dtMs) {
-                phaseMs_ -= dtMs;
-                return;
-            }
-            dir_ = (nextRng(rng_) & 1u) ? -1 : 1;
-            const int dist = uiPx(static_cast<float>(180 + nextRng(rng_) % 160u));
-            targetX_ = win->petWindowX() + dir_ * dist;
-            phase_ = Phase::Walk;
-            stepTick_ = 0;
-            if (nextRng(rng_) % 100u < 8u) {
-                win->pluginSay(L"出来活动活动腿脚～", 2200);
-            }
-            break;
-        }
-        case Phase::Walk: {
-            const int step = std::max(1, uiPx(1.3f));
-            if (!win->pluginMovePetBy(dir_ * step, 0)) {
-                phase_ = Phase::Sit;
-                phaseMs_ = 2500;
-                break;
-            }
-            if (++stepTick_ % 3u == 0u) pet->nudgeStep();
-            const bool arrived =
-                (dir_ > 0 && win->petWindowX() >= targetX_) ||
-                (dir_ < 0 && win->petWindowX() <= targetX_);
-            if (arrived) {
-                phase_ = Phase::Sit;
-                phaseMs_ = 2200 + nextRng(rng_) % 1800u;
-            }
-            break;
-        }
-        case Phase::Sit: {
-            if (phaseMs_ >= dtMs) {
-                phaseMs_ -= dtMs;
-                return;
-            }
-            phase_ = Phase::Rest;
-            phaseMs_ = 6000 + nextRng(rng_) % 10000u;
-            break;
-        }
-    }
-}
-
-// ===========================================================================
-// 3. 剪贴板感知
+// 2. 剪贴板翻译
 // ===========================================================================
 bool ClipboardPlugin::onMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                                 PluginHost& host) {
     (void)hwnd;
-    const UINT kAiDone = Win32LayeredWindow::aiDoneMsg();
-    if (msg == kAiDone && wp == 1) {
+    const UINT kDone = Win32LayeredWindow::aiDoneMsg();
+    if (msg == kDone && wp == 1) {
         auto* result = reinterpret_cast<std::wstring*>(lp);
         if (result == nullptr) return true;
         if (*result == L"__FAIL__") {
-            host.window()->pluginSay(L"翻译失败了，检查一下网络或 AI 配置哦", 3000);
+            host.window()->pluginSay(L"翻译失败啦，可能是网络不通，稍后再试试", 2800);
         } else {
             host.window()->pluginSay(clampText(*result, 84), 6000);
         }
@@ -484,6 +346,7 @@ bool ClipboardPlugin::onMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
 
     const uint64_t now = GetTickCount64();
     if (now - lastRespTick_ < 1500) return true;
+    if (now - lastAskTick_ < 9000) return true;  // 上一单还没回来，不堆请求
 
     std::wstring text;
     if (OpenClipboard(nullptr)) {
@@ -498,112 +361,37 @@ bool ClipboardPlugin::onMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
         CloseClipboard();
     }
     if (text.size() < 2 || text == lastText_) return true;
-    lastText_ = text;
-    lastRespTick_ = now;
 
-    // 只对「像英文词句」的内容响应（至少 3 个连续 ASCII 字母）
-    int run = 0, best = 0;
+    // 只对「像英文词句」的内容响应：至少 3 个连续字母，且英文字母占主体
+    int run = 0, best = 0, letters = 0, other = 0;
     for (wchar_t c : text) {
         if ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z')) {
             best = std::max(best, ++run);
+            ++letters;
         } else {
             run = 0;
+            if (c != L' ' && c != L'\n' && c != L'\t' && c != L'\r' && c != L',' &&
+                c != L'.' && c != L'?' && c != L'!' && c != L'\'' && c != L'-') {
+                ++other;
+            }
         }
     }
-    if (best < 3) return true;
+    if (best < 3 || letters < other) return true;
 
-    const AiConfig cfg = readAiConfig(host.dataDir());
-    if (cfg.key.empty()) {
-        host.window()->pluginSay(
-            L"检测到复制的英文，在设置里配好 AI 后我就能帮你翻译啦", 3200);
-        return true;
-    }
+    lastText_ = text;
+    lastRespTick_ = now;
+    lastAskTick_ = now;
 
-    const std::wstring prompt =
-        L"把下面的内容翻译成中文，并用一句话简要解释（总共不超过 50 字）：\n" + text;
-    std::vector<std::pair<std::wstring, std::wstring>> msgs;
-    msgs.emplace_back(L"system", kAiSystemPrompt);
-    msgs.emplace_back(L"user", prompt);
-    auto* task = new AiTask();
+    auto* task = new TranslateTask();
     task->hwnd = host.window()->windowHandle();
-    task->tag = 1;
-    task->cfg = cfg;
-    task->body = buildChatBody(cfg, msgs);
-    launchAiTask(task);
-    host.window()->pluginSay(L"检测到复制，正在帮你翻译～", 1800);
+    task->text = text;
+    launchTranslateTask(task);
+    host.window()->pluginSay(L"复制了英文，帮你翻译一下～", 1500);
     return true;
 }
 
 // ===========================================================================
-// 4. AI 聊天
-// ===========================================================================
-bool AiChatPlugin::isConfigured() const {
-    return !readAiConfig(dataDir_).key.empty();
-}
-
-void AiChatPlugin::onTick(uint32_t, PluginHost&) {}
-
-bool AiChatPlugin::onMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
-                             PluginHost& host) {
-    (void)hwnd;
-    const UINT kAiDone = Win32LayeredWindow::aiDoneMsg();
-    if (msg != kAiDone || wp != 0) return false;
-    auto* result = reinterpret_cast<std::wstring*>(lp);
-    if (result == nullptr) return true;
-    busy_ = false;
-    if (*result == L"__FAIL__") {
-        host.window()->pluginSay(L"AI 请求失败了，检查一下网络或 API Key 哦", 3200);
-    } else {
-        history_.push_back({false, *result});
-        if (history_.size() > 14) history_.erase(history_.begin());
-        host.window()->pluginSay(clampText(*result, 56), 5200);
-    }
-    delete result;
-    return true;
-}
-
-bool AiChatPlugin::send(const std::wstring& userText, PluginHost& host) {
-    if (busy_ || userText.empty()) return false;
-    const AiConfig cfg = readAiConfig(host.dataDir());
-    if (cfg.key.empty()) {
-        host.window()->pluginSay(L"先在「插件与设置」里填好 AI 的 Key 我们再聊吧～", 3400);
-        return false;
-    }
-    history_.push_back({true, userText});
-    if (history_.size() > 14) history_.erase(history_.begin());
-
-    std::vector<std::pair<std::wstring, std::wstring>> history;
-    for (const Turn& t : history_) {
-        history.emplace_back(t.mine ? L"user" : L"assistant", t.text);
-    }
-
-    std::vector<std::pair<std::wstring, std::wstring>> msgs;
-    msgs.emplace_back(L"system", kAiSystemPrompt);
-    for (const auto& t : history) msgs.push_back(t);
-
-    auto* task = new AiTask();
-    task->hwnd = host.window()->windowHandle();
-    task->tag = 0;
-    task->cfg = cfg;
-    task->body = buildChatBody(cfg, msgs);
-    busy_ = true;
-    launchAiTask(task);
-    return true;
-}
-
-void AiChatPlugin::onFillModel(PanelModel& m) {
-    m.aiConfigured = isConfigured();
-    m.aiBusy = busy_;
-    for (const Turn& t : history_) {
-        PanelModel::ChatMsg cm;
-        cm.mine = t.mine;
-        cm.text = t.text;
-        m.chat.push_back(cm);
-    }
-}
-
-// ===========================================================================
-// 5. 节日倒计时
+// 3. 节日倒计时
 // ===========================================================================
 namespace {
 
@@ -687,17 +475,17 @@ void CountdownPlugin::onFillModel(PanelModel& m) {
     const int days = nearestFestival(y, mo, d, name);
     if (name == nullptr) return;
     if (days == 0) {
-        m.countdownLine = std::wstring(L"🎉 今天是") + name + L"，节日快乐！";
+        m.countdownLine = std::wstring(L"今天是") + name + L"，节日快乐！";
     } else {
         wchar_t buf[64]{};
-        std::swprintf(buf, 64, L"⏳ 距离 %s（%d月%d日）还有 %d 天", name, mo, d,
+        std::swprintf(buf, 64, L"距离 %s（%d月%d日）还有 %d 天", name, mo, d,
                       days);
         m.countdownLine = buf;
     }
 }
 
 // ===========================================================================
-// 6. 习惯打卡
+// 4. 习惯打卡
 // ===========================================================================
 const wchar_t* HabitPlugin::habitName(int index) const {
     static const wchar_t* kNames[3] = {L"喝水达标", L"专注一轮", L"早睡打卡"};
@@ -852,7 +640,7 @@ void HabitPlugin::onFillModel(PanelModel& m) {
 }
 
 // ===========================================================================
-// 7. 系统监控
+// 5. 系统监控
 // ===========================================================================
 void SysMonPlugin::onTick(uint32_t dtMs, PluginHost&) {
     sampleAcc_ += dtMs;
@@ -883,22 +671,11 @@ void SysMonPlugin::onTick(uint32_t dtMs, PluginHost&) {
     MEMORYSTATUSEX ms{};
     ms.dwLength = sizeof(ms);
     if (GlobalMemoryStatusEx(&ms)) memPercent_ = static_cast<int>(ms.dwMemoryLoad);
-
-    SYSTEM_POWER_STATUS ps{};
-    if (GetSystemPowerStatus(&ps)) {
-        // BatteryFlag 128 = 无电池；BatteryLifePercent 255 = 未知
-        batteryPercent_ = (ps.BatteryFlag != 128 && ps.BatteryLifePercent <= 100)
-                              ? static_cast<int>(ps.BatteryLifePercent)
-                              : -1;
-        batteryCharging_ = ps.ACLineStatus == 1;
-    }
 }
 
 void SysMonPlugin::onFillModel(PanelModel& m) {
     m.cpuPercent = cpuPercent_;
     m.memPercent = memPercent_;
-    m.batteryPercent = batteryPercent_;
-    m.batteryCharging = batteryCharging_;
 }
 
 // ===========================================================================
@@ -906,9 +683,7 @@ void SysMonPlugin::onFillModel(PanelModel& m) {
 // ===========================================================================
 void registerBuiltinPlugins(std::vector<std::unique_ptr<IPetPlugin>>& out) {
     out.push_back(std::make_unique<TypingEchoPlugin>());
-    out.push_back(std::make_unique<WanderPlugin>());
     out.push_back(std::make_unique<ClipboardPlugin>());
-    out.push_back(std::make_unique<AiChatPlugin>());
     out.push_back(std::make_unique<CountdownPlugin>());
     out.push_back(std::make_unique<HabitPlugin>());
     out.push_back(std::make_unique<SysMonPlugin>());
