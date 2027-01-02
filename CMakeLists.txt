@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(DesktopPet VERSION 3.5.0 LANGUAGES CXX)
+project(DesktopPet VERSION 3.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,6 +16,7 @@ set(PET_SOURCES
     src/PluginHost.cpp
     src/Plugins.cpp
     src/PetProfile.cpp
+    src/PetSettings.cpp
     src/InputBox.cpp
 )
 

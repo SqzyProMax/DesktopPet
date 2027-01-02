@@ -45,18 +45,27 @@ pet::PanelModel baseModel(Gdiplus::Bitmap* avatar) {
     m.dateLine = L"12月30日 周三";
     m.clock = L"20:21";
     m.tasks = {
-        {L"喝够 8 杯水", true, pet::kTaskActionWater},
-        {L"专注工作 2 小时", false, pet::kTaskActionFocus},
-        {L"背 10 个英文单词", false, pet::kTaskActionWord},
-        {L"回复微信消息", true, pet::kTaskActionWeChat},
-        {L"23:00 前上床休息", false, pet::kTaskActionSleep},
+        {L"喝够 8 杯水", true, pet::kTaskActionWater, true, -1},
+        {L"专注工作 2 小时", false, pet::kTaskActionFocus, true, -1},
+        {L"背 10 个英文单词", false, pet::kTaskActionWord, false, -1},
+        {L"回复微信消息", true, pet::kTaskActionWeChat, false, -1},
+        {L"17:30 提交周报", false, pet::kTaskActionNone, false, 17 * 60 + 30},
+        {L"23:00 前上床休息", false, pet::kTaskActionSleep, true, -1},
+        {L"整理桌面与下载文件夹", false, pet::kTaskActionNone, false, -1},
+        {L"读 20 页书", false, pet::kTaskActionNone, false, -1},
+        {L"拉伸 10 分钟", false, pet::kTaskActionBreak, true, -1},
     };
     m.waterOn = true;
     m.sitOn = true;
     m.focusOn = false;
     m.focusRemainSec = 0;
-    m.focusTotalSec = 25 * 60;
+    m.focusMinutes = 45;
+    m.focusTotalSec = 45 * 60;
+    m.waterMinutes = 45;
+    m.sitMinutes = 60;
+    m.chimeOn = true;
     m.quickRemainSec = 0;
+    m.shortcuts = {{L"GitHub", L"https://github.com"}, {L"项目资料", L"D:////work"}};
     m.word = L"serendipity";
     m.phonetic = L"/ˌserənˈdɪpəti/";
     m.meaning = L"n. 意外发现珍奇事物的运气";
@@ -125,12 +134,21 @@ int wmain(int argc, wchar_t** argv) {
         m.hoverId = pet::kPanelTaskGoBase + 2;
         renderAndSave(m, out + L"\\panel_tasks.png");
 
-        // 专注与提醒
+        // 今日任务（滚到第 5 条，验证滚动条与滚动窗口）
+        {
+            pet::PanelModel t = m;
+            t.view = pet::PanelView::Tasks;
+            t.taskScroll = 4;
+            renderAndSave(t, out + L"\\panel_tasks_scroll.png");
+        }
+
+        // 专注与提醒（45 分钟一轮进行中，悬停喝水间隔）
         m.view = pet::PanelView::Focus;
         m.focusOn = true;
-        m.focusRemainSec = 18 * 60 + 42;
+        m.focusTotalSec = 45 * 60;
+        m.focusRemainSec = 32 * 60 + 18;
         m.quickRemainSec = 12 * 60 + 30;
-        m.hoverId = pet::kPanelFocusToggle;
+        m.hoverId = pet::kPanelWaterEvery;
         renderAndSave(m, out + L"\\panel_focus.png");
 
         // 每日一词
@@ -139,10 +157,22 @@ int wmain(int argc, wchar_t** argv) {
         m.hoverId = pet::kPanelWordKnown;
         renderAndSave(m, out + L"\\panel_word.png");
 
-        // 快捷工具
+        // 快捷工具（含 2 个自定义入口 + 添加入口，悬停删除按钮）
         m.view = pet::PanelView::Tools;
-        m.hoverId = pet::kPanelToolBase + 0;
+        m.focusOn = false;
+        m.hoverId = pet::kPanelShortcutBase + 0;
         renderAndSave(m, out + L"\\panel_tools.png");
+
+        // 窄卡（400 宽）验证紧凑布局不溢出
+        {
+            pet::PanelModel t = m;
+            t.userCardW = 400.0f;
+            t.userCardH = 560.0f;
+            t.view = pet::PanelView::Focus;
+            t.focusOn = false;
+            t.hoverId = pet::kPanelNone;
+            renderAndSave(t, out + L"\\panel_focus_compact.png");
+        }
     }
     Gdiplus::GdiplusShutdown(token);
     return 0;

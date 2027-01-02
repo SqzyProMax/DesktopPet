@@ -40,6 +40,14 @@ struct PanelTask {
     std::wstring text;
     bool done = false;
     int action = kTaskActionNone;
+    bool daily = false;   // v3.6：每日重复（跨天自动重置完成状态）
+    int atMinute = -1;    // v3.6：每日定点提醒（0..1439 = 当天第几分钟），-1 表示不提醒
+};
+
+// 用户自定义的快捷入口（快捷工具页）
+struct PanelShortcut {
+    std::wstring name;
+    std::wstring target;  // exe / 文件夹 / 网址
 };
 
 // 面板里可点击元素的 id（QuickPanel 按 id 分发动作）
@@ -56,9 +64,12 @@ enum PanelHitId {
     kPanelStatWord = 12,    // 概览：单词统计卡 -> 单词页
     kPanelOverviewAll = 13, // 概览：查看全部待办
 
-    kPanelTaskCheckBase = 20,  // 20 + 行号：打勾 / 取消
-    kPanelTaskGoBase = 30,     // 30 + 行号：去做（执行对应动作）
-    kPanelEditTasks = 38,      // 新建 / 编辑任务清单（记事本）
+    kPanelTaskCheckBase = 300,  // 300 + 可见行槽位：打勾 / 取消
+    kPanelTaskGoBase = 320,     // 320 + 可见行槽位：去做（执行对应动作）
+    kPanelTaskEditBase = 340,   // 340 + 可见行槽位：点任务文字 = 编辑
+
+    kPanelEditTasks = 38,      // 打开任务清单（记事本批量编辑）
+    kPanelTaskAdd = 39,        // 面板内新建任务（输入对话框）
 
     kPanelWater = 40,      // 喝水提醒开关
     kPanelSit = 41,        // 久坐提醒开关
@@ -67,6 +78,12 @@ enum PanelHitId {
     kPanelQuick15 = 46,
     kPanelQuick30 = 47,
     kPanelQuick60 = 48,
+
+    kPanelFocusDurBase = 360,  // 360..363：专注时长预设 15 / 25 / 45 / 60
+    kPanelFocusCustom = 364,   // 自定义专注时长
+    kPanelWaterEvery = 365,    // 喝水提醒间隔（点击修改）
+    kPanelSitEvery = 366,      // 久坐提醒间隔（点击修改）
+    kPanelChime = 367,         // 提醒提示音开关
 
     kPanelWordNext = 50,
     kPanelWordKnown = 51,
@@ -78,7 +95,11 @@ enum PanelHitId {
     kPanelQuickNotepad = 62,
     kPanelQuickCalc = 63,
 
-    kPanelToolBase = 70,      // 70 + 工具序号（快捷工具页）
+    kPanelToolBase = 70,      // 70 + 工具序号（快捷工具页内置入口）
+
+    kPanelShortcutBase = 400,    // 400 + 序号：自定义快捷入口
+    kPanelShortcutAdd = 420,     // ＋ 添加快捷入口
+    kPanelShortcutDelBase = 430, // 430 + 序号：删除自定义快捷入口
 
     kPanelPluginBase = 100,   // 100 + 行号：插件弹层里的开关行
     kPanelHabitBase = 140,    // 140 + 习惯序号：今日打卡（喝水/专注/早睡）
@@ -115,7 +136,8 @@ enum PanelIcon {
     kIconSearch,
     kIconPlus,
     kIconCamera,
-    kIconGear
+    kIconGear,
+    kIconBell
 };
 
 struct PanelToolDef {
@@ -168,7 +190,13 @@ struct PanelModel {
     bool focusOn = false;
     int focusRemainSec = 0;
     int focusTotalSec = 1500;
+    int focusMinutes = 25;    // 设置里的专注时长（未开始时显示）
+    int waterMinutes = 45;    // 设置里的喝水间隔
+    int sitMinutes = 60;      // 设置里的久坐间隔
+    bool chimeOn = false;     // 提醒提示音开关
     int quickRemainSec = 0;
+    int taskScroll = 0;       // 任务列表滚动起点（任务页/概览共用）
+    std::vector<PanelShortcut> shortcuts;  // 自定义快捷入口
 
     std::wstring word;
     std::wstring phonetic;
@@ -214,6 +242,9 @@ struct PanelHit {
         return px >= x && px < x + w && py >= y && py < y + h;
     }
 };
+
+// 当前页面在当前卡片尺寸下能显示多少行任务（窗口层用来钳制滚动范围）
+int panelTaskVisibleRows(const PanelModel& model);
 
 // 绘制整个面板到 g；返回面板窗口尺寸（含四周阴影留白），并填充可点击区域（窗口坐标）
 void renderQuickPanel(Gdiplus::Graphics& g, int& outWidth, int& outHeight,

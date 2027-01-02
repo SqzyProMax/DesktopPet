@@ -53,6 +53,7 @@ float statCardH() {  // 概览统计卡高度：宽卡更高、信息更舒展
     return kCardW >= 620.0f ? 88.0f : 82.0f;
 }
 float taskRowH() { return 46.0f; }  // 任务行高固定，高度变化体现在行数上
+float focusCardH() { return 206.0f; }  // 专注页顶部卡片：圆环 + 时长选择 + 两个提醒 + 提示音
 bool showHeaderSub() { return !compactSide(); }    // 页头副标题
 bool showSideLabels() { return !compactSide(); }   // 侧栏导航文字
 bool showSideDate() { return !compactSide(); }     // 侧栏日期 + 大时钟
@@ -430,6 +431,14 @@ void drawIcon(Gdiplus::Graphics& g, int icon, float cx, float cy, float size,
             }
             break;
         }
+        case kIconBell:
+            // 铃铛：顶部小环 + 钟形 + 底边 + 铃舌
+            g.DrawEllipse(&pen, X(10.4f), Y(3.0f), 3.2f * k, 3.2f * k);
+            poly({P(6.2f, 16.6f), P(7.0f, 9.2f), P(9.0f, 6.6f), P(12.0f, 5.8f),
+                  P(15.0f, 6.6f), P(17.0f, 9.2f), P(17.8f, 16.6f)});
+            line(4.6f, 16.6f, 19.4f, 16.6f);
+            poly({P(10.4f, 19.2f), P(12.0f, 20.3f), P(13.6f, 19.2f)});
+            break;
         default:
             break;
     }
@@ -591,7 +600,7 @@ void drawSectionTitle(Gdiplus::Graphics& g, float x, float y, const wchar_t* tit
 // 各页最小高按「1 行待办 / 核心区块」估算，保证内容永远放得下
 // ---------------------------------------------------------------------------
 bool showQuickReminders() {  // 专注页临时提醒：高度富余时才显示（打卡永远保留）
-    return gCardH - headerH() - 170.0f - 18.0f - (24.0f + 44.0f + 16.0f) >=
+    return gCardH - headerH() - focusCardH() - 18.0f - (24.0f + 44.0f + 16.0f) >=
            24.0f + 38.0f + 14.0f;
 }
 
@@ -634,45 +643,24 @@ float cardHeight(const PanelModel& m) {
                    (showTasksTip() ? 30.0f : 8.0f);
             break;
         case PanelView::Focus:
-            minH = headerH() + 170.0f + 18.0f + 24.0f + 44.0f + 16.0f;
+            minH = headerH() + focusCardH() + 18.0f + 24.0f + 44.0f + 16.0f;
             break;
         case PanelView::Word:
             minH = headerH() + 200.0f + 12.0f + 36.0f + 12.0f;
             break;
         case PanelView::Tools: {
-            // 13 个工具固定 4 行，必须完整放下
+            // 内置 13 个 + 自定义入口 + 「添加入口」，4 列铺满
             const float ch = kCardW >= 620.0f ? 84.0f : 76.0f;
-            minH = headerH() + 4.0f * ch + 3.0f * 10.0f + 12.0f +
+            const size_t tiles = 13 + m.shortcuts.size() + 1;
+            const size_t rows = (tiles + 3) / 4;
+            minH = headerH() + static_cast<float>(rows) * ch +
+                   static_cast<float>(rows - 1) * 10.0f + 12.0f +
                    (showToolsStatus() ? 14.0f + 16.0f + 12.0f : 0.0f);
             break;
         }
     }
     gCardH = std::max(std::max(minH, kCardHMin), kUserCardH);
     return gCardH;
-}
-
-struct TaskRef {
-    size_t index = 0;
-    bool done = false;
-};
-
-// 只在前 8 条任务里挑（概览/任务页每页最多 8 行，点击 id 区间也只覆盖 8 行），
-// 未完成的排前面
-void pickTaskRefs(const PanelModel& m, size_t limit, std::vector<TaskRef>& out) {
-    out.clear();
-    const size_t cap = std::min<size_t>(m.tasks.size(), 8);
-    for (size_t i = 0; i < cap; ++i) {
-        if (!m.tasks[i].done) {
-            out.push_back({i, false});
-            if (out.size() >= limit) return;
-        }
-    }
-    for (size_t i = 0; i < cap; ++i) {
-        if (m.tasks[i].done) {
-            out.push_back({i, true});
-            if (out.size() >= limit) return;
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -905,19 +893,24 @@ void drawHeader(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float ca
 // ---------------------------------------------------------------------------
 // 任务行（概览与任务页共用）
 // ---------------------------------------------------------------------------
+// slot = 当前可见行槽位（0..15），用于生成点击 id；点文字区域 = 编辑该任务
 void drawTaskRow(Gdiplus::Graphics& g, const PanelModel& m, const PanelTask& t,
-                 size_t index, float x, float y, float w, float h,
+                 int slot, float x, float y, float w, float h,
                  std::vector<PanelHit>& hits) {
-    const int checkId = kPanelTaskCheckBase + static_cast<int>(index);
-    const int goId = kPanelTaskGoBase + static_cast<int>(index);
+    const int checkId = kPanelTaskCheckBase + slot;
+    const int goId = kPanelTaskGoBase + slot;
+    const int editId = kPanelTaskEditBase + slot;
     const bool hoverCheck = m.hoverId == checkId;
     const bool hoverGo = m.hoverId == goId;
+    const bool hoverEdit = m.hoverId == editId;
     const bool pressCheck = m.pressId == checkId;
     const bool pressGo = m.pressId == goId;
     const float cy = y + h * 0.5f;
 
-    if (hoverCheck || hoverGo || pressCheck || pressGo) {
-        fillRound(g, x, y, w, h, 8.0f, pressCheck || pressGo ? rgba(255, 224, 231, 255) : kHover);
+    if (hoverCheck || hoverGo || hoverEdit || pressCheck || pressGo) {
+        fillRound(g, x, y, w, h, 8.0f,
+                  pressCheck || pressGo ? rgba(255, 224, 231, 255)
+                                        : (hoverEdit ? rgba(250, 250, 255, 255) : kHover));
     }
 
     drawCheckbox(g, x + 8.0f, cy - 10.0f, 20.0f, t.done);
@@ -938,31 +931,45 @@ void drawTaskRow(Gdiplus::Graphics& g, const PanelModel& m, const PanelTask& t,
     text(g, L"去做", goX + 24.0f, cy, 12.5f, goFg, true, 1, true);
     drawIcon(g, kIconArrowRight, goX + 46.0f, cy, 11.0f, goFg, 2.2f);
 
-    // 动作标签（彩色）
+    // 右侧彩色小标签：动作 → 定时 → 每日（从右往左排）
     float textRight = goX - 8.0f;
-    const wchar_t* tag = actionTag(t.action);
-    if (tag != nullptr) {
-        const std::wstring tagStr = tag;
+    auto chip = [&](const std::wstring& label, const Gdiplus::Color& bg,
+                    const Gdiplus::Color& fg, float minLeft) {
+        const float chipW = measure(g, label, 11.0f, true).Width + 12.0f;
+        const float chipX = textRight - chipW;
+        if (chipX < minLeft) return false;  // 空间不够就不画，优先保住任务文字
+        fillRound(g, chipX, cy - 10.0f, chipW, 20.0f, 6.0f, bg);
+        text(g, label, chipX + chipW * 0.5f, cy, 11.0f, fg, true, 1, true);
+        textRight = chipX - 6.0f;
+        return true;
+    };
+    const float minTextLeft = x + 38.0f + 56.0f;  // 至少给任务文字留 56px
+    if (const wchar_t* tag = actionTag(t.action)) {
         const ChipColors cc = actionChip(t.action);
-        const float tagW = measure(g, tagStr, 11.0f, true).Width + 12.0f;
-        const float tagX = textRight - tagW;
-        fillRound(g, tagX, cy - 10.0f, tagW, 20.0f, 6.0f, cc.bg);
-        text(g, tagStr, tagX + tagW * 0.5f, cy, 11.0f, cc.fg, true, 1, true);
-        textRight = tagX - 8.0f;
+        chip(tag, cc.bg, cc.fg, minTextLeft);
+    }
+    if (t.atMinute >= 0) {
+        wchar_t buf[16]{};
+        std::swprintf(buf, 16, L"%02d:%02d", t.atMinute / 60, t.atMinute % 60);
+        chip(buf, rgba(255, 254, 243, 199), rgba(255, 180, 83, 9), minTextLeft);
+    }
+    if (t.daily) {
+        chip(L"每日", rgba(255, 224, 231, 255), rgba(255, 67, 56, 202), minTextLeft);
     }
 
-    // 任务文字
+    // 任务文字（点击进入编辑）
+    const float textX = x + 38.0f;
     const std::wstring shown =
-        ellipsize(g, t.text, 14.0f, false, std::max(40.0f, textRight - (x + 38.0f)));
-    text(g, shown, x + 38.0f, cy, 14.0f, t.done ? kInkFaint : kInk, false, 0, true);
+        ellipsize(g, t.text, 14.0f, false, std::max(40.0f, textRight - textX));
+    text(g, shown, textX, cy, 14.0f, t.done ? kInkFaint : kInk, false, 0, true);
     if (t.done) {
         const float tw = measure(g, shown, 14.0f, false).Width;
         Gdiplus::Pen strike(kInkFaint, 1.1f);
-        g.DrawLine(&strike, x + 38.0f, cy + 1.0f, x + 38.0f + tw, cy + 1.0f);
+        g.DrawLine(&strike, textX, cy + 1.0f, textX + tw, cy + 1.0f);
     }
 
     pushHit(hits, goId, goX, cy - goH * 0.5f, goW, goH);
-    pushHit(hits, goId, x + 38.0f, y, std::max(10.0f, goX - 40.0f - x), h);
+    pushHit(hits, editId, textX, y, std::max(10.0f, goX - 8.0f - textX), h);
     pushHit(hits, checkId, x, y, 38.0f, h);
 }
 
@@ -1051,7 +1058,8 @@ void drawOverview(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float 
     {
         std::wstring val;
         float frac = -1.0f;
-        const wchar_t* hint = L"25 分钟一轮";
+        const std::wstring hint =
+            L"每轮 " + std::to_wstring(m.focusMinutes) + L" 分钟";
         if (m.focusOn) {
             val = formatSeconds(m.focusRemainSec);
             frac = m.focusTotalSec > 0
@@ -1063,7 +1071,7 @@ void drawOverview(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float 
         }
         drawStatCard(g, m, kPanelStatFocus, x + cw + gap, y, cw, sh, L"专注计时", kIconTimer,
                      kViolet, rgba(255, 245, 243, 255), rgba(255, 221, 214, 254), val, frac,
-                     hint, hits);
+                     hint.c_str(), hits);
     }
     {
         wchar_t buf[32]{};
@@ -1079,24 +1087,32 @@ void drawOverview(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float 
 
     // ---- 今日待办 ----
     y += sh + 18.0f;
-    drawSectionTitle(g, x, y + 8.0f, L"今日待办", x + w, L"查看全部 ›", kIndigo);
-    pushHit(hits, kPanelOverviewAll, x + w - 80.0f, y, 80.0f, 22.0f);
-    y += 24.0f;
-
     // 行数由卡片高度推导；空间富余时依次显示快捷入口、系统状态条
     const float rowH = taskRowH();
     int rows = 0;
     bool quick = false, sys = false;
     layoutOverview(m, rows, quick, sys);
+    const int scroll = std::clamp(m.taskScroll, 0, std::max(0, total - rows));
 
-    std::vector<TaskRef> refs;
-    pickTaskRefs(m, rows, refs);
-    if (refs.empty()) {
+    if (total > rows) {
+        wchar_t hint[48]{};
+        std::swprintf(hint, 48, L"共 %d 条 · 滚轮翻看 ›", total);
+        drawSectionTitle(g, x, y + 8.0f, L"今日待办", x + w, hint, kIndigo);
+    } else {
+        drawSectionTitle(g, x, y + 8.0f, L"今日待办", x + w, L"查看全部 ›", kIndigo);
+    }
+    pushHit(hits, kPanelOverviewAll, x + w - 100.0f, y, 100.0f, 22.0f);
+    y += 24.0f;
+
+    // 任务按清单顺序显示；超出可视行数时用滚轮翻看（m.taskScroll 为起始下标）
+    const int visible = std::min(rows, total - scroll);
+    if (visible <= 0) {
         text(g, L"今天还没有待办，去「今日任务」添加一条吧", x + 8.0f, y + 20.0f, 13.0f,
              kInkFaint, false, 0, true);
     } else {
-        for (const TaskRef& ref : refs) {
-            drawTaskRow(g, m, m.tasks[ref.index], ref.index, x, y, w, rowH, hits);
+        for (int slot = 0; slot < visible; ++slot) {
+            const int idx = scroll + slot;
+            drawTaskRow(g, m, m.tasks[static_cast<size_t>(idx)], slot, x, y, w, rowH, hits);
             y += rowH;
         }
     }
@@ -1195,23 +1211,42 @@ void drawTasks(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float car
 
     y += 46.0f + 12.0f;
 
-    // 任务行数由卡片高度推导：拖得高显示得多（1~8 行）
-    const size_t n = std::min<size_t>(m.tasks.size(), layoutTasksRows());
+    // 任务行数由卡片高度推导（1~8 行）；超出部分用滚轮翻看（m.taskScroll 为起始下标）
+    const int rowsCap = layoutTasksRows();
+    const int scroll = std::clamp(m.taskScroll, 0, std::max(0, total - rowsCap));
+    const int visible = std::min(rowsCap, total - scroll);
     const float rowH = taskRowH();
-    if (n == 0) {
-        text(g, L"暂无待办。点击下方按钮，用记事本写下今天的任务。", x + 6.0f, y + 22.0f,
+    if (visible <= 0) {
+        text(g, L"暂无待办。点下面的「新建任务」记一条吧。", x + 6.0f, y + 22.0f,
              13.0f, kInkFaint, false, 0, true);
         y += 46.0f;
     } else {
-        for (size_t i = 0; i < n; ++i) {
-            drawTaskRow(g, m, m.tasks[i], i, x, y, w, rowH, hits);
-            y += rowH + (i + 1 < n ? 4.0f : 0.0f);
+        const float listTop = y;
+        for (int i = 0; i < visible; ++i) {
+            const int idx = scroll + i;
+            drawTaskRow(g, m, m.tasks[static_cast<size_t>(idx)], i, x, y, w, rowH, hits);
+            y += rowH + (i + 1 < visible ? 4.0f : 0.0f);
+        }
+        if (total > rowsCap) {
+            // 细滚动条：贴在内容区右侧留白里，标示当前位置
+            const float tX = x + w + 7.0f;
+            const float tY = listTop + 2.0f;
+            const float tH = static_cast<float>(visible) * rowH +
+                             static_cast<float>(visible - 1) * 4.0f - 4.0f;
+            fillRound(g, tX, tY, 4.0f, tH, 2.0f, rgba(255, 226, 232, 240));
+            const float thumbH = std::max(24.0f, tH * static_cast<float>(rowsCap) /
+                                                    static_cast<float>(total));
+            const float maxScroll = static_cast<float>(total - rowsCap);
+            const float thumbY = tY + (tH - thumbH) *
+                                         (maxScroll > 0.0f ? static_cast<float>(scroll) / maxScroll
+                                                            : 0.0f);
+            fillRound(g, tX, thumbY, 4.0f, thumbH, 2.0f, rgba(255, 129, 140, 248));
         }
         y += 12.0f;
     }
 
-    // 底部：新建 / 编辑任务
-    const bool hotNew = m.hoverId == kPanelEditTasks || m.pressId == kPanelEditTasks;
+    // 底部：新建任务（面板内直接输入，支持行尾标签）
+    const bool hotNew = m.hoverId == kPanelTaskAdd || m.pressId == kPanelTaskAdd;
     fillRound(g, x, y, w, 40.0f, 9.0f, hotNew ? kIndigoSoft : kSurface);
     {
         Gdiplus::GraphicsPath p;
@@ -1220,16 +1255,22 @@ void drawTasks(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float car
         pen.SetDashStyle(Gdiplus::DashStyleDash);
         g.DrawPath(&pen, &p);
     }
-    drawIcon(g, kIconPlus, x + w * 0.5f - 64.0f, y + 20.0f, 14.0f,
+    drawIcon(g, kIconPlus, x + w * 0.5f - 48.0f, y + 20.0f, 14.0f,
              hotNew ? kIndigo : kInkSub, 2.0f);
-    text(g, L"新建 / 编辑任务清单", x + w * 0.5f + 8.0f, y + 20.0f, 13.0f,
+    text(g, L"新建任务", x + w * 0.5f + 8.0f, y + 20.0f, 13.0f,
          hotNew ? kIndigo : kInk2, true, 1, true);
-    pushHit(hits, kPanelEditTasks, x, y, w, 40.0f);
+    pushHit(hits, kPanelTaskAdd, x, y, w, 40.0f);
 
     // 底部提示：紧凑档不显示
     if (showTasksTip()) {
-        text(g, L"提示：任务行尾加 |focus、|word、|wechat、|water 等可指定「去做」动作", x + 2.0f,
-             cardY + cardH - 22.0f, 11.5f, kInkFaint, false, 0, true);
+        if (total > rowsCap) {
+            wchar_t tip[64]{};
+            std::swprintf(tip, 64, L"共 %d 条 · 滚轮翻看 · 点任务文字可编辑", total);
+            text(g, tip, x + 2.0f, cardY + cardH - 22.0f, 11.5f, kInkFaint, false, 0, true);
+        } else {
+            text(g, L"点任务文字可编辑 · 标签：|daily |at=18:30 |focus 等", x + 2.0f,
+                 cardY + cardH - 22.0f, 11.5f, kInkFaint, false, 0, true);
+        }
     }
 }
 
@@ -1242,12 +1283,12 @@ void drawFocus(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float car
     const float w = kContentW;
 
     float y = cardY + headerH();
-    fillRound(g, x, y, w, 170.0f, 10.0f, kWhite);
-    strokeRound(g, x, y, w, 170.0f, 10.0f, kLine);
+    fillRound(g, x, y, w, focusCardH(), 10.0f, kWhite);
+    strokeRound(g, x, y, w, focusCardH(), 10.0f, kLine);
 
     // 圆环
-    const float rcx = x + 68.0f, rcy = y + 85.0f;
-    constexpr float r = 46.0f;
+    const float rcx = x + 66.0f, rcy = y + focusCardH() * 0.5f;
+    constexpr float r = 44.0f;
     const float ringW = 8.0f;
     Gdiplus::Pen track(rgba(255, 224, 231, 255), ringW);
     g.DrawEllipse(&track, rcx - r, rcy - r, r * 2.0f, r * 2.0f);
@@ -1269,54 +1310,134 @@ void drawFocus(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float car
     text(g, m.focusOn ? L"专注中" : L"准备开始", rcx, rcy + 17.0f, 11.5f,
          m.focusOn ? kViolet : kInkFaint, false, 1, true);
 
-    // 右侧：主按钮 + 两个开关
-    const float rx = x + 138.0f;
+    // 右侧：主按钮 + 时长选择 + 两个提醒开关 + 提示音
+    const float rx = x + 132.0f;
     const float rightX = x + w - 14.0f;
+    const float rightW = rightX - rx;
+    const float btnY = y + 14.0f;
     const bool hotToggle = m.hoverId == kPanelFocusToggle || m.pressId == kPanelFocusToggle;
     if (m.focusOn) {
-        fillRound(g, rx, y + 18.0f, 122.0f, 34.0f, 8.0f,
+        fillRound(g, rx, btnY, 122.0f, 34.0f, 8.0f,
                   hotToggle ? rgba(255, 254, 242, 242) : kWhite);
-        strokeRound(g, rx, y + 18.0f, 122.0f, 34.0f, 8.0f, kDanger, 1.2f);
-        text(g, L"结束专注", rx + 61.0f, y + 35.0f, 13.5f, kDanger, true, 1, true);
+        strokeRound(g, rx, btnY, 122.0f, 34.0f, 8.0f, kDanger, 1.2f);
+        text(g, L"结束专注", rx + 61.0f, btnY + 17.0f, 13.5f, kDanger, true, 1, true);
     } else {
         if (hotToggle) {
-            fillRoundGradient(g, rx, y + 18.0f, 122.0f, 34.0f, 8.0f, kIndigoDark,
+            fillRoundGradient(g, rx, btnY, 122.0f, 34.0f, 8.0f, kIndigoDark,
                               rgba(255, 109, 40, 217));
         } else {
-            fillRoundGradient(g, rx, y + 18.0f, 122.0f, 34.0f, 8.0f, kIndigo, kViolet);
+            fillRoundGradient(g, rx, btnY, 122.0f, 34.0f, 8.0f, kIndigo, kViolet);
         }
-        drawIcon(g, kIconTimer, rx + 28.0f, y + 35.0f, 14.0f, kWhite, 2.0f);
-        text(g, L"开始专注", rx + 70.0f, y + 35.0f, 13.5f, kWhite, true, 1, true);
+        drawIcon(g, kIconTimer, rx + 28.0f, btnY + 17.0f, 14.0f, kWhite, 2.0f);
+        text(g, L"开始专注", rx + 70.0f, btnY + 17.0f, 13.5f, kWhite, true, 1, true);
     }
-    pushHit(hits, kPanelFocusToggle, rx, y + 18.0f, 122.0f, 34.0f);
-    text(g, L"25 分钟一轮 · 结束用气泡提醒", rx, y + 68.0f, 11.5f, kInkSub, false, 0, true);
+    pushHit(hits, kPanelFocusToggle, rx, btnY, 122.0f, 34.0f);
 
-    // 喝水提醒（天蓝图标）
-    const float row1 = y + 100.0f;
-    const bool hotWater = m.hoverId == kPanelWater || m.pressId == kPanelWater;
-    if (hotWater) {
-        fillRound(g, rx - 8.0f, row1 - 17.0f, rightX - rx + 8.0f, 34.0f, 7.0f, rgba(255, 240, 249, 255));
+    // 专注时长：4 个预设 + 自定义（选中项高亮；专注进行中则高亮当前这一轮的时长）
+    {
+        const float chipY = y + 56.0f;
+        const float chipH = 24.0f;
+        const int presets[4] = {15, 25, 45, 60};
+        const float gap = 4.0f;
+        const float customW = rightW >= 214.0f ? 54.0f : 40.0f;
+        const float presetW = std::max(20.0f, (rightW - customW - gap * 4.0f) / 4.0f);
+        const int curMin = m.focusOn ? (m.focusTotalSec + 59) / 60 : m.focusMinutes;
+        bool presetSel = false;
+        for (int v : presets) {
+            if (v == curMin) presetSel = true;
+        }
+        float cx = rx;
+        for (int i = 0; i < 4; ++i) {
+            const int id = kPanelFocusDurBase + i;
+            const bool sel = curMin == presets[i];
+            const bool hot = m.hoverId == id || m.pressId == id;
+            if (sel) {
+                fillRoundGradient(g, cx, chipY, presetW, chipH, 7.0f, kIndigo, kViolet);
+            } else {
+                fillRound(g, cx, chipY, presetW, chipH, 7.0f, hot ? kIndigoSoft : kWhite);
+                strokeRound(g, cx, chipY, presetW, chipH, 7.0f, hot ? kIndigoLine : kLine, 1.0f);
+            }
+            wchar_t lb[16]{};
+            std::swprintf(lb, 16, L"%d", presets[i]);
+            text(g, lb, cx + presetW * 0.5f, chipY + chipH * 0.5f, 11.5f,
+                 sel ? kWhite : (hot ? kIndigo : kInk2), sel || hot, 1, true);
+            pushHit(hits, id, cx, chipY, presetW, chipH);
+            cx += presetW + gap;
+        }
+        const bool selCustom = !presetSel;
+        const bool hotCustom = m.hoverId == kPanelFocusCustom || m.pressId == kPanelFocusCustom;
+        if (selCustom) {
+            fillRoundGradient(g, cx, chipY, customW, chipH, 7.0f, kIndigo, kViolet);
+        } else {
+            fillRound(g, cx, chipY, customW, chipH, 7.0f, hotCustom ? kIndigoSoft : kWhite);
+            strokeRound(g, cx, chipY, customW, chipH, 7.0f, hotCustom ? kIndigoLine : kLine,
+                        1.0f);
+        }
+        const std::wstring clabel =
+            selCustom ? (std::to_wstring(curMin) + L"分")
+                      : (rightW >= 214.0f ? std::wstring(L"自定义") : std::wstring(L"自定"));
+        text(g, clabel, cx + customW * 0.5f, chipY + chipH * 0.5f,
+             selCustom ? 11.0f : 11.5f, selCustom ? kWhite : (hotCustom ? kIndigo : kInk2),
+             selCustom || hotCustom, 1, true);
+        pushHit(hits, kPanelFocusCustom, cx, chipY, customW, chipH);
     }
-    drawIcon(g, kIconDroplet, rx + 8.0f, row1, 16.0f, kSky, 1.8f);
-    text(g, L"喝水提醒", rx + 24.0f, row1, 13.5f, kInk, false, 0, true);
-    text(g, L"每 45 分钟", rx + 88.0f, row1, 11.5f, kInkSub, false, 0, true);
-    drawToggle(g, rightX, row1, m.waterOn);
-    pushHit(hits, kPanelWater, rx - 8.0f, row1 - 17.0f, rightX - rx + 8.0f, 34.0f);
 
-    // 久坐提醒（琥珀图标）
-    const float row2 = y + 138.0f;
-    const bool hotSit = m.hoverId == kPanelSit || m.pressId == kPanelSit;
-    if (hotSit) {
-        fillRound(g, rx - 8.0f, row2 - 17.0f, rightX - rx + 8.0f, 34.0f, 7.0f, rgba(255, 255, 251, 235));
+    // 提醒行（喝水 / 久坐）：点文字改间隔，点右侧开关启停
+    auto drawReminderRow = [&](float cy, int icon, const Gdiplus::Color& accent,
+                               const Gdiplus::Color& soft, const wchar_t* name,
+                               int minutes, int editId, int toggleId, bool on) {
+        const bool hotToggle = m.hoverId == toggleId || m.pressId == toggleId;
+        const bool hotEdit = m.hoverId == editId || m.pressId == editId;
+        if (hotToggle || hotEdit) {
+            fillRound(g, rx - 8.0f, cy - 17.0f, rightW + 8.0f, 34.0f, 7.0f, soft);
+        }
+        drawIcon(g, icon, rx + 8.0f, cy, 16.0f, accent, 1.8f);
+        if (rightW >= 196.0f) {
+            text(g, name, rx + 24.0f, cy, 13.5f, kInk, false, 0, true);
+            const std::wstring every = L"每 " + std::to_wstring(minutes) + L" 分钟";
+            const float ix = rx + 24.0f + measure(g, name, 13.5f, false).Width + 10.0f;
+            text(g, every, ix, cy, 11.5f, hotEdit ? kIndigo : kInkSub, hotEdit, 0, true);
+            if (hotEdit) {
+                Gdiplus::Pen ul(kIndigo, 1.0f);
+                g.DrawLine(&ul, ix, cy + 9.0f, ix + measure(g, every, 11.5f, false).Width,
+                           cy + 9.0f);
+            }
+        } else {
+            const std::wstring compactName =
+                std::wstring(name) + L" " + std::to_wstring(minutes) + L"分";
+            text(g, compactName, rx + 24.0f, cy, 12.5f, hotEdit ? kIndigo : kInk, hotEdit, 0,
+                 true);
+        }
+        drawToggle(g, rightX, cy, on);
+        pushHit(hits, toggleId, rightX - 44.0f, cy - 17.0f, 44.0f, 34.0f);
+        pushHit(hits, editId, rx + 12.0f, cy - 17.0f, std::max(10.0f, rightW - 56.0f), 34.0f);
+    };
+    drawReminderRow(y + 106.0f, kIconDroplet, kSky, rgba(255, 240, 249, 255), L"喝水提醒",
+                    m.waterMinutes, kPanelWaterEvery, kPanelWater, m.waterOn);
+    drawReminderRow(y + 140.0f, kIconPulse, rgba(255, 217, 119, 6), rgba(255, 255, 251, 235),
+                    L"久坐提醒", m.sitMinutes, kPanelSitEvery, kPanelSit, m.sitOn);
+
+    // 提示音开关（默认关）
+    {
+        const float cy = y + 174.0f;
+        const bool hot = m.hoverId == kPanelChime || m.pressId == kPanelChime;
+        if (hot) {
+            fillRound(g, rx - 8.0f, cy - 17.0f, rightW + 8.0f, 34.0f, 7.0f,
+                      rgba(255, 245, 243, 255));
+        }
+        drawIcon(g, kIconBell, rx + 8.0f, cy, 16.0f,
+                 m.chimeOn ? kViolet : kInkSub, 1.8f);
+        text(g, L"提醒提示音", rx + 24.0f, cy, 13.5f, kInk, false, 0, true);
+        if (rightW >= 196.0f) {
+            text(g, L"到点响一声", rx + 24.0f + measure(g, L"提醒提示音", 13.5f, false).Width + 10.0f,
+                 cy, 11.5f, kInkFaint, false, 0, true);
+        }
+        drawToggle(g, rightX, cy, m.chimeOn);
+        pushHit(hits, kPanelChime, rx - 8.0f, cy - 17.0f, rightW + 8.0f, 34.0f);
     }
-    drawIcon(g, kIconPulse, rx + 8.0f, row2, 16.0f, rgba(255, 217, 119, 6), 1.8f);
-    text(g, L"久坐提醒", rx + 24.0f, row2, 13.5f, kInk, false, 0, true);
-    text(g, L"每 60 分钟", rx + 88.0f, row2, 11.5f, kInkSub, false, 0, true);
-    drawToggle(g, rightX, row2, m.sitOn);
-    pushHit(hits, kPanelSit, rx - 8.0f, row2 - 17.0f, rightX - rx + 8.0f, 34.0f);
 
     // ---- 临时提醒（紧凑档收起，只保留核心提醒开关） ----
-    y += 170.0f + 18.0f;
+    y += focusCardH() + 18.0f;
     if (showQuickReminders()) {
         drawSectionTitle(g, x, y + 8.0f, L"临时提醒");
         if (m.quickRemainSec > 0) {
@@ -1505,12 +1626,22 @@ void drawTools(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float car
 
     size_t count = 0;
     const PanelToolDef* tools = panelTools(count);
-    float y = cardY + headerH();
+    const size_t nShort = std::min<size_t>(m.shortcuts.size(), 16);
+    const size_t tiles = count + nShort + 1;  // 内置 + 自定义 + 「添加入口」
+    const size_t rows = (tiles + 3) / 4;
+    const float y = cardY + headerH();
+
+    auto tilePos = [&](size_t idx, float& bx, float& by) {
+        const size_t col = idx % 4;
+        const size_t row = idx / 4;
+        bx = x + static_cast<float>(col) * (cw + gap);
+        by = y + static_cast<float>(row) * (ch + gap);
+    };
+
+    // 内置 13 个入口
     for (size_t i = 0; i < count; ++i) {
-        const int col = static_cast<int>(i % 4);
-        const int row = static_cast<int>(i / 4);
-        const float bx = x + static_cast<float>(col) * (cw + gap);
-        const float by = y + static_cast<float>(row) * (ch + gap);
+        float bx = 0.0f, by = 0.0f;
+        tilePos(i, bx, by);
         const int id = kPanelToolBase + static_cast<int>(i);
         const bool hot = m.hoverId == id || m.pressId == id;
         Gdiplus::Color accent, soft;
@@ -1524,8 +1655,69 @@ void drawTools(Gdiplus::Graphics& g, const PanelModel& m, float cardX, float car
         pushHit(hits, id, bx, by, cw, ch);
     }
 
+    // 自定义快捷入口（右上角小 × 可移除）
+    for (size_t j = 0; j < nShort; ++j) {
+        float bx = 0.0f, by = 0.0f;
+        tilePos(count + j, bx, by);
+        const PanelShortcut& sc = m.shortcuts[j];
+        const int id = kPanelShortcutBase + static_cast<int>(j);
+        const int delId = kPanelShortcutDelBase + static_cast<int>(j);
+        const bool hot = m.hoverId == id || m.pressId == id;
+        const bool hotDel = m.hoverId == delId || m.pressId == delId;
+        Gdiplus::Color accent, soft;
+        toolColor(count + j, accent, soft);
+        fillRound(g, bx, by, cw, ch, 10.0f, kWhite);
+        strokeRound(g, bx, by, cw, ch, 10.0f, hot ? accent : kLine, hot ? 1.4f : 1.0f);
+        fillRound(g, bx + cw * 0.5f - 15.0f, by + 10.0f, 30.0f, 30.0f, 9.0f, soft);
+        const bool isUrl = sc.target.rfind(L"http://", 0) == 0 ||
+                           sc.target.rfind(L"https://", 0) == 0;
+        drawIcon(g, isUrl ? kIconGlobe : kIconFolder, bx + cw * 0.5f, by + 25.0f, 16.0f,
+                 accent, 1.8f);
+        text(g, ellipsize(g, sc.name, 12.5f, hot, cw - 12.0f), bx + cw * 0.5f, by + ch - 21.0f,
+             12.5f, hot ? accent : kInk2, hot, 1, true);
+        // 删除按钮（小圆形 ×）
+        {
+            const float dcx = bx + cw - 13.0f, dcy = by + 13.0f;
+            if (hotDel) {
+                Gdiplus::SolidBrush b(kDanger);
+                g.FillEllipse(&b, dcx - 8.0f, dcy - 8.0f, 16.0f, 16.0f);
+            } else {
+                Gdiplus::SolidBrush b(rgba(hot ? 235 : 170, 226, 232, 240));
+                g.FillEllipse(&b, dcx - 8.0f, dcy - 8.0f, 16.0f, 16.0f);
+            }
+            Gdiplus::Pen xp(hotDel ? kWhite : kInkSub, 1.5f);
+            xp.SetStartCap(Gdiplus::LineCapRound);
+            xp.SetEndCap(Gdiplus::LineCapRound);
+            g.DrawLine(&xp, dcx - 3.2f, dcy - 3.2f, dcx + 3.2f, dcy + 3.2f);
+            g.DrawLine(&xp, dcx + 3.2f, dcy - 3.2f, dcx - 3.2f, dcy + 3.2f);
+            pushHit(hits, delId, dcx - 10.0f, dcy - 10.0f, 20.0f, 20.0f);
+        }
+        pushHit(hits, id, bx, by, cw, ch);
+    }
+
+    // 「添加快捷入口」瓦片
+    {
+        float bx = 0.0f, by = 0.0f;
+        tilePos(count + nShort, bx, by);
+        const bool hot = m.hoverId == kPanelShortcutAdd || m.pressId == kPanelShortcutAdd;
+        fillRound(g, bx, by, cw, ch, 10.0f, hot ? kIndigoSoft : kSurface);
+        Gdiplus::GraphicsPath p;
+        addRoundRect(p, bx + 0.5f, by + 0.5f, cw - 1.0f, ch - 1.0f, 10.0f);
+        Gdiplus::Pen pen(hot ? kIndigoLine : rgba(255, 203, 213, 225), 1.0f);
+        pen.SetDashStyle(Gdiplus::DashStyleDash);
+        g.DrawPath(&pen, &p);
+        fillRound(g, bx + cw * 0.5f - 15.0f, by + 10.0f, 30.0f, 30.0f, 9.0f,
+                  hot ? rgba(255, 224, 231, 255) : kWhite);
+        drawIcon(g, kIconPlus, bx + cw * 0.5f, by + 25.0f, 15.0f, hot ? kIndigo : kInkSub,
+                 2.0f);
+        text(g, L"添加入口", bx + cw * 0.5f, by + ch - 21.0f, 12.5f, hot ? kIndigo : kInk2, hot,
+             1, true);
+        pushHit(hits, kPanelShortcutAdd, bx, by, cw, ch);
+    }
+
     if (showToolsStatus()) {
-        const float yEnd = y + 4.0f * ch + 3.0f * gap + 14.0f;
+        const float yEnd = y + static_cast<float>(rows) * ch +
+                           static_cast<float>(rows - 1) * gap + 14.0f;
         wchar_t buf[96]{};
         if (m.diskTotalGB > 0) {
             std::swprintf(buf, 96, L"系统状态：内存占用 %d%% · C 盘可用 %d GB / %d GB",
@@ -1623,6 +1815,19 @@ void setUserCardSize(float w, float h) {
 
 float userCardW() { return kCardW; }
 float userCardH() { return kUserCardH; }
+
+int panelTaskVisibleRows(const PanelModel& m) {
+    setUserCardSize(m.userCardW, m.userCardH);
+    cardHeight(m);
+    if (m.view == PanelView::Tasks) return layoutTasksRows();
+    if (m.view == PanelView::Overview) {
+        int rows = 0;
+        bool quick = false, sys = false;
+        layoutOverview(m, rows, quick, sys);
+        return rows;
+    }
+    return 0;
+}
 
 void renderQuickPanel(Gdiplus::Graphics& g, int& outWidth, int& outHeight,
                       const PanelModel& m, std::vector<PanelHit>& outHits) {

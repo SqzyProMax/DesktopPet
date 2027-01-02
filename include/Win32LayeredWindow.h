@@ -13,6 +13,7 @@
 #include <string>
 
 #include "DesktopPet.h"
+#include "PetSettings.h"
 
 namespace pet {
 
@@ -57,6 +58,12 @@ public:
     int petWindowY() const { return pos_.y; }
     // 全屏截图存到桌面（截图瞬间会短暂隐藏桌宠与面板）
     void takeScreenshot();
+
+    // ---- v3.6 设置与提醒 ----
+    PetSettings& settings() { return settings_; }
+    void playChime();     // 提示音开启时响一声（MessageBeep）
+    void startFocus();    // 按设置时长开始专注（已在专注则忽略）
+    void saveSettings();  // 保存设置；喝水/久坐按新间隔重新计时
 
 private:
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -139,8 +146,18 @@ private:
     uint64_t nextWaterMs_ = 0;
     uint64_t nextSitMs_ = 0;
     uint64_t focusEndMs_ = 0;  // 0 表示未开启专注计时
+    uint64_t focusTotalMs_ = 0;  // 当前这一轮专注的总时长
+    int focusMinutesCurrent_ = 0;  // 当前这一轮专注设定的分钟数
     uint64_t quickReminderMs_ = 0;  // 面板里设的临时提醒（0 表示未设置）
     uint32_t assistantSeed_ = 0;
+
+    // v3.6：可配置参数 + 今日统计（今日小结用）
+    PetSettings settings_;
+    int statsYmd_ = 0;
+    int focusRoundsToday_ = 0;
+    int focusMinutesToday_ = 0;
+    int waterCountToday_ = 0;
+    int summarySaidYmd_ = 0;
 
     std::unique_ptr<QuickPanel> panel_;
     std::unique_ptr<PluginHost> plugins_;

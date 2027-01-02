@@ -37,6 +37,10 @@ public:
     void showPluginDrawer();
     // 截图短暂隐藏后原样恢复（不重置位置和页面）
     void showNearRestore();
+    // v3.6：主程序定时调用——带 |at=HH:MM 的任务到点冒泡提醒（一天一次）
+    void checkTaskReminders();
+    // 今日任务完成情况（给「今日小结」用）
+    void taskCounts(int& done, int& total) const;
 
 private:
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -47,6 +51,14 @@ private:
     void loadAssets();
     void loadTasks();
     void saveTasks();
+    void resetDailyIfNewDay();  // 跨天后把「每日」任务的完成状态清零
+    void addTaskInteractive();  // 面板内新建任务（输入框）
+    void editTask(size_t index);  // 点任务文字：编辑 / 清空即删除
+    void loadShortcuts();
+    void saveShortcuts();
+    void addShortcut();          // 添加自定义快捷入口（名称 + 路径两步）
+    void deleteShortcut(size_t index);
+    void launchShortcut(size_t index);
     void loadKnown();
     void saveKnown();
     void pickWord();
@@ -115,9 +127,11 @@ private:
     // 页面尺寸签名：只有这些变化时才需要重新量尺寸（省掉每帧一次的 probe 渲染）
     int sizeSigView_ = -1;
     size_t sizeSigTasks_ = 0;
+    size_t sizeSigShortcuts_ = 0;
     float sizeSigW_ = 0.0f;
     float sizeSigH_ = 0.0f;
     bool sizeSigBanner_ = false;
+    int lastPaintYmd_ = 0;  // 跨天检测：日期变了就重载任务（每日任务清零）
 
     // 拖动换位：按住面板空白处拖动，位置记到 panel_pos.txt，下次打开仍在原地
     bool draggingPanel_ = false;
@@ -143,6 +157,12 @@ private:
     std::vector<std::wstring> tasks_;
     std::vector<bool> taskDone_;
     std::vector<int> taskAction_;
+    std::vector<bool> taskDaily_;   // v3.6：每日重复
+    std::vector<int> taskAt_;       // v3.6：每日定点提醒（分钟数，-1 = 无）
+    std::vector<std::wstring> firedTaskKeys_;  // 已提醒过的任务（"YYYYMMDD|任务文字"）
+    int firedTaskYmd_ = 0;
+    std::vector<PanelShortcut> shortcuts_;
+    int taskScroll_ = 0;            // 任务列表滚动起点
     std::vector<std::wstring> known_;
     size_t wordIndex_ = 0;
     std::wstring dataDir_;

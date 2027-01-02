@@ -23,9 +23,12 @@ namespace {
 const wchar_t* kClassName = L"DesktopPetLayeredWindowClass";
 constexpr wchar_t kTrayTip[] = L"小女仆桌宠";
 constexpr UINT kTrayIconId = 1;
-constexpr uint64_t kWaterIntervalMs = 45ull * 60ull * 1000ull;  // 喝水提醒间隔
-constexpr uint64_t kSitIntervalMs = 60ull * 60ull * 1000ull;    // 久坐提醒间隔
-constexpr uint64_t kFocusMs = 25ull * 60ull * 1000ull;          // 专注计时 25 分钟
+uint64_t minutesToMs(int minutes) {
+    return static_cast<uint64_t>(std::max(1, minutes)) * 60ull * 1000ull;
+}
+
+// 今日小结最早播报时刻（当天第几分钟）：21:30
+constexpr int kSummaryMinuteOfDay = 21 * 60 + 30;
 
 std::wstring logPath() {
     return exeDir() + L"DesktopPet_error.log";
@@ -83,7 +86,9 @@ int outfitForDate(int month, int day, bool birthday) {
 }  // namespace
 
 Win32LayeredWindow::Win32LayeredWindow(HINSTANCE hInst, DesktopPet& pet)
-    : hInst_(hInst), pet_(pet) {}
+    : hInst_(hInst), pet_(pet) {
+    settings_.load();  // v3.6：专注时长 / 提醒间隔 / 提示音
+}
 
 Win32LayeredWindow::~Win32LayeredWindow() {
     cleanup();
@@ -221,8 +226,9 @@ bool Win32LayeredWindow::create(int x, int y) {
 
     // 生活小助手：设置首次提醒时间，并按当前时段打个招呼
     const uint64_t now = GetTickCount64();
-    nextWaterMs_ = now + kWaterIntervalMs;
-    nextSitMs_ = now + kSitIntervalMs;
+    nextWaterMs_ = now + minutesToMs(settings_.waterMinutes);
+    nextSitMs_ = now + minutesToMs(settings_.sitMinutes);
+    statsYmd_ = todayYmd();
     greetOnStart();
     render();
     return true;
@@ -640,31 +646,98 @@ void Win32LayeredWindow::takeScreenshot() {
     render();
 }
 
+void Win32LayeredWindow::playChime() {
+    if (settings_.chimeOn) MessageBeep(MB_ICONASTERISK);
+}
+
+void Win32LayeredWindow::startFocus() {
+    if (focusEndMs_ != 0) return;
+    focusMinutesCurrent_ = settings_.focusMinutes;
+    focusTotalMs_ = minutesToMs(focusMinutesCurrent_);
+    focusEndMs_ = GetTickCount64() + focusTotalMs_;
+    pet_.playCheer();
+    pet_.say(L"开始专注 " + std::to_wstring(focusMinutesCurrent_) + L" 分钟，我陪着你～",
+             2600);
+    render();
+}
+
+void Win32LayeredWindow::saveSettings() {
+    settings_.clamp();
+    settings_.save();
+    // 新的间隔立即生效：下一轮提醒从现在开始计时
+    const uint64_t now = GetTickCount64();
+    if (waterReminderOn_) nextWaterMs_ = now + minutesToMs(settings_.waterMinutes);
+    if (sitReminderOn_) nextSitMs_ = now + minutesToMs(settings_.sitMinutes);
+}
+
 void Win32LayeredWindow::updateAssistant(uint64_t nowMs) {
+    const int ymd = todayYmd();
+    if (ymd != statsYmd_) {  // 跨天清零今日统计
+        statsYmd_ = ymd;
+        focusRoundsToday_ = 0;
+        focusMinutesToday_ = 0;
+        waterCountToday_ = 0;
+    }
+
     // 暂停动画时只冒气泡，不切动作，避免把宠物卡在半个动作上
     if (waterReminderOn_ && nextWaterMs_ != 0 && nowMs >= nextWaterMs_) {
-        nextWaterMs_ = nowMs + kWaterIntervalMs;
+        nextWaterMs_ = nowMs + minutesToMs(settings_.waterMinutes);
+        ++waterCountToday_;
         if (!paused_) pet_.playCheer();
+        playChime();
         sayLine(pickWaterPhrase(assistantSeed_++), 3400);
         render();
     }
     if (sitReminderOn_ && nextSitMs_ != 0 && nowMs >= nextSitMs_) {
-        nextSitMs_ = nowMs + kSitIntervalMs;
+        nextSitMs_ = nowMs + minutesToMs(settings_.sitMinutes);
         if (!paused_) pet_.playCheer();
+        playChime();
         sayLine(pickSitPhrase(assistantSeed_++), 3600);
         render();
     }
     if (focusEndMs_ != 0 && nowMs >= focusEndMs_) {
         focusEndMs_ = 0;
+        ++focusRoundsToday_;
+        focusMinutesToday_ +=
+            focusMinutesCurrent_ > 0 ? focusMinutesCurrent_ : settings_.focusMinutes;
+        focusMinutesCurrent_ = 0;
         if (!paused_) pet_.playCheer();
+        playChime();
         pet_.say(L"专注结束啦，休息一下吧～", 3800);
         render();
     }
     if (quickReminderMs_ != 0 && nowMs >= quickReminderMs_) {
         quickReminderMs_ = 0;
         if (!paused_) pet_.playCheer();
+        playChime();
         pet_.say(L"叮咚～你让我提醒的事情，时间到啦！", 3800);
         render();
+    }
+
+    // v3.6：带 |at=HH:MM 的待办到点提醒（由面板模块检查）
+    if (panel_) panel_->checkTaskReminders();
+
+    // v3.6：今日小结（每天 21:30 后第一次 tick 冒泡播报一次）
+    if (summarySaidYmd_ != ymd) {
+        SYSTEMTIME st{};
+        GetLocalTime(&st);
+        if (st.wHour * 60 + st.wMinute >= kSummaryMinuteOfDay) {
+            summarySaidYmd_ = ymd;
+            int done = 0, total = 0;
+            if (panel_) panel_->taskCounts(done, total);
+            std::wstring msg = L"今天小结：待办完成 " + std::to_wstring(done) + L"/" +
+                               std::to_wstring(total) + L"，专注 " +
+                               std::to_wstring(focusRoundsToday_) + L" 轮共 " +
+                               std::to_wstring(focusMinutesToday_) + L" 分钟，喝水提醒 " +
+                               std::to_wstring(waterCountToday_) + L" 次。";
+            if (done == 0 && focusRoundsToday_ == 0 && waterCountToday_ == 0) {
+                msg = L"今天好像还没怎么打卡，明天我们继续一起加油吧～";
+            } else {
+                msg += L"辛苦啦，早点休息～";
+            }
+            sayLine(msg, 5600);
+            render();
+        }
     }
 }
 
@@ -687,17 +760,24 @@ void Win32LayeredWindow::showTrayMenu() {
 
     HMENU assistant = CreatePopupMenu();
     if (assistant) {
+        const std::wstring waterLabel =
+            L"喝水提醒（每 " + std::to_wstring(settings_.waterMinutes) + L" 分钟）";
+        const std::wstring sitLabel =
+            L"久坐提醒（每 " + std::to_wstring(settings_.sitMinutes) + L" 分钟）";
+        const std::wstring focusLabel =
+            focusEndMs_ != 0 ? std::wstring(L"停止专注计时")
+                             : (L"开始专注 " + std::to_wstring(settings_.focusMinutes) +
+                                L" 分钟");
         AppendMenuW(assistant,
                     MF_STRING | (waterReminderOn_ ? MF_CHECKED : 0u),
-                    kMenuWater, L"喝水提醒（每 45 分钟）");
+                    kMenuWater, waterLabel.c_str());
         AppendMenuW(assistant,
                     MF_STRING | (sitReminderOn_ ? MF_CHECKED : 0u),
-                    kMenuSit, L"久坐提醒（每 60 分钟）");
+                    kMenuSit, sitLabel.c_str());
         AppendMenuW(assistant, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(assistant,
                     MF_STRING | (focusEndMs_ != 0 ? MF_CHECKED : 0u),
-                    kMenuFocus,
-                    focusEndMs_ != 0 ? L"停止专注计时" : L"开始专注 25 分钟");
+                    kMenuFocus, focusLabel.c_str());
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(assistant),
                     L"生活小助手");
     }
@@ -768,7 +848,7 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
         case kMenuWater: {
             waterReminderOn_ = !waterReminderOn_;
             if (waterReminderOn_) {
-                nextWaterMs_ = GetTickCount64() + kWaterIntervalMs;
+                nextWaterMs_ = GetTickCount64() + minutesToMs(settings_.waterMinutes);
                 pet_.say(L"喝水提醒已开启，我会按时提醒你的～", 2400);
             } else {
                 pet_.say(L"喝水提醒已关闭～", 1800);
@@ -780,7 +860,7 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
         case kMenuSit: {
             sitReminderOn_ = !sitReminderOn_;
             if (sitReminderOn_) {
-                nextSitMs_ = GetTickCount64() + kSitIntervalMs;
+                nextSitMs_ = GetTickCount64() + minutesToMs(settings_.sitMinutes);
                 pet_.say(L"久坐提醒已开启，起来动一动哦～", 2400);
             } else {
                 pet_.say(L"久坐提醒已关闭～", 1800);
@@ -791,14 +871,13 @@ void Win32LayeredWindow::handleTrayCommand(UINT id) {
 
         case kMenuFocus: {
             if (focusEndMs_ == 0) {
-                focusEndMs_ = GetTickCount64() + kFocusMs;
-                pet_.playCheer();
-                pet_.say(L"开始专注 25 分钟，我陪着你～", 2600);
+                startFocus();
             } else {
                 focusEndMs_ = 0;
+                focusMinutesCurrent_ = 0;
                 pet_.say(L"专注计时已停止～", 2000);
+                render();
             }
-            render();
             break;
         }
 
